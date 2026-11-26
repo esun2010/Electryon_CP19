@@ -9,7 +9,7 @@ REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || {
     exit 1
 }
 
-DEST="$REPO_ROOT/mint_etc"
+DEST="$REPO_ROOT/debian_etc"
 MANIFEST="$DEST/collection_manifest.txt"
 
 mkdir -p "$DEST"

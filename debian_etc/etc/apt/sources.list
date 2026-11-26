@@ -1,0 +1,1 @@
+deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/20230611/ bookworm main contrib non-free non-free-firmware
