@@ -9,7 +9,7 @@ REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || {
     exit 1
 }
 
-DEST="$REPO_ROOT/baseline"
+DEST="$REPO_ROOT/mint_etc"
 MANIFEST="$DEST/collection_manifest.txt"
 
 mkdir -p "$DEST"
@@ -21,11 +21,14 @@ fi
 
 # Individual configuration files
 FILES=(
+    /etc/adduser.conf
     /etc/anacrontab
     /etc/ca-certificates.conf
     /etc/crontab
+    /etc/deluser.conf
     /etc/environment
     /etc/fstab
+    /etc/host.conf
     /etc/hosts
     /etc/hostname
     /etc/issue
@@ -33,19 +36,26 @@ FILES=(
     /etc/login.defs
     /etc/nftables.conf
     /etc/nsswitch.conf
+    /etc/pam.conf
+    /etc/profile
     /etc/sysctl.conf
 )
 
 # Configuration directories
 DIRS=(
+    /etc/apparmor
     /etc/apparmor.d
+    /etc/apt
+    /etc/binfmt.d
     /etc/cron.d
     /etc/cron.daily
     /etc/cron.hourly
     /etc/cron.monthly
     /etc/cron.weekly
+    /etc/cron.yearly
     /etc/default
     /etc/depmod.d
+    /etc/dpkg
     /etc/environment.d
     /etc/grub.d
     /etc/initramfs-tools
@@ -56,9 +66,12 @@ DIRS=(
     /etc/network
     /etc/pam.d
     /etc/polkit-1
+    /etc/profile.d
     /etc/rsyslog.d
     /etc/security
+    /etc/sudoers.d
     /etc/systemd
+    /etc/tmpfiles.d
     /etc/udev
     /etc/sysctl.d
 )
@@ -75,13 +88,28 @@ echo "Repository: $REPO_ROOT"
 
 copy_path() {
     local path="$1"
+    local relative_path="${path#/}"
+    local destination_path="$DEST/$relative_path"
 
     if [ ! -e "$path" ] && [ ! -L "$path" ]; then
         echo "[MISSING] $path" | tee -a "$MANIFEST"
         return
     fi
 
+    # Preserve existing files and directories in the destination. For a
+    # directory, rsync skips matching existing contents while still adding
+    # any files that have not been collected yet.
+    if [ -e "$destination_path" ] || [ -L "$destination_path" ]; then
+        if [ -d "$path" ] && [ -d "$destination_path" ]; then
+            echo "[EXISTS] $path (copying only missing contents)" | tee -a "$MANIFEST"
+        else
+            echo "[SKIPPED] $path (already exists in destination)" | tee -a "$MANIFEST"
+            return
+        fi
+    fi
+
     if sudo rsync -aR \
+        --ignore-existing \
         --exclude='*.key' \
         --exclude='*.keyfile' \
         --exclude='*.pem' \
