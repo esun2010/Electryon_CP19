@@ -1,0 +1,11 @@
+# /usr/share/pam-configs/faillock_notify
+
+Name: CyberPatriot failed-login check and reset
+Default: no
+Priority: 1024
+Auth-Type: Primary
+Auth:
+	required pam_faillock.so preauth
+Account-Type: Primary
+Account:
+	required pam_faillock.so

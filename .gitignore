@@ -1,0 +1,47 @@
+# Local launcher progress
+/main/.run_all_status
+/main/.run_all_status.*
+/test
+
+# Local account allowlist contains plaintext scenario passwords
+/input/authorized_accounts.txt
+
+# Generated second-pass reports and dashboard transcripts
+/log/*(2).txt
+/main/all_logs(2).txt
+/log/webapp-runs/
+
+# Generated package/service comparison inventories and findings
+/compare/pkgs/unsafe_pkgs.txt
+/compare/services/unsafe_services.txt
+/compare/compare_pkgs.txt
+/compare/compare_services.txt
+
+# Dashboard state
+/main/.webapp_state.json
+
+# Python virtual environments
+/.venv/
+/venv/
+/env/
+/ENV/
+**/.venv/
+**/venv/
+**/env/
+**/ENV/
+
+# Python bytecode, caches, and generated reports
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Build output and local OS/editor metadata
+/build/
+/dist/
+.DS_Store
+*.swp
+*~

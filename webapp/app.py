@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import difflib
 import glob
 import json
 import os
@@ -110,6 +111,125 @@ def _distribution() -> str:
         return result.stdout.strip() if result.returncode == 0 else "unsupported"
     except OSError:
         return "unsupported"
+
+
+BASELINE_DIRS = {"debian": "debian_etc", "ubuntu": "ubuntu_etc", "mint": "mint_etc"}
+
+
+def _baseline_root() -> Path:
+    distro = _distribution()
+    folder = BASELINE_DIRS.get(distro)
+    if not folder:
+        abort(400, "Select a supported distribution first.")
+    path = ROOT / folder
+    if not path.is_dir():
+        abort(404, f"No {distro} baseline is available.")
+    return path
+
+
+def _baseline_path(rel: str) -> Path:
+    if not rel or "\\" in rel:
+        abort(400)
+    parts = Path(rel).parts
+    if any(part in (".", "..") for part in parts) or rel.startswith("/"):
+        abort(400)
+    base = _baseline_root()
+    path = base.joinpath(*parts)
+    if not path.resolve(strict=False).is_relative_to(base.resolve()):
+        abort(400)
+    return path
+
+
+def _baseline_tree() -> dict[str, Any]:
+    root = _baseline_root()
+    def walk(directory: Path, rel: str = "") -> list[dict[str, Any]]:
+        entries = []
+        for item in sorted(directory.iterdir(), key=lambda p: (not p.is_dir(), p.name.casefold())):
+            child = f"{rel}/{item.name}".lstrip("/")
+            if item.is_symlink():
+                baseline_kind = "link"
+            elif item.is_dir():
+                baseline_kind = "dir"
+            else:
+                baseline_kind = "file"
+            vm = Path("/etc") / child
+            if baseline_kind == "dir":
+                children = walk(item, child)
+                statuses = sorted({status for node in children for status in node.get("statuses", [])})
+                entries.append({"name": item.name, "path": child, "kind": "dir", "children": children, "statuses": statuses})
+            else:
+                if not (vm.exists() or vm.is_symlink()): status = "missing"
+                elif baseline_kind == "link":
+                    status = "same" if vm.is_symlink() and os.readlink(item) == os.readlink(vm) else "modified"
+                elif vm.is_symlink() or not vm.is_file(): status = "modified"
+                else:
+                    try: status = "same" if item.read_bytes() == vm.read_bytes() else "modified"
+                    except OSError: status = "modified"
+                entries.append({"name": item.name, "path": child, "kind": baseline_kind, "statuses": [] if status == "same" else [status]})
+        return entries
+    return {"distribution": _distribution(), "tree": walk(root)}
+
+
+@app.get("/baselining")
+def baselining():
+    return render_template("baselining.html", distribution=_distribution())
+
+
+@app.get("/api/baseline")
+def baseline_api():
+    return jsonify(_baseline_tree())
+
+
+@app.get("/api/baseline/file")
+def baseline_file_api():
+    rel = request.args.get("path", "")
+    base = _baseline_path(rel)
+    vm = Path("/etc") / rel
+    if base.is_symlink(): abort(400, "Symbolic links are listed but not opened.")
+    elif base.is_file(): baseline_text = base.read_text(encoding="utf-8", errors="replace")
+    else: abort(400)
+    if vm.is_symlink(): current_text = ""
+    elif vm.is_file(): current_text = vm.read_text(encoding="utf-8", errors="replace")
+    else: current_text = ""
+    digest = hashlib.sha256(current_text.encode()).hexdigest() if vm.is_file() and not vm.is_symlink() else "missing"
+    a, b = baseline_text.splitlines(keepends=True), current_text.splitlines(keepends=True)
+    rows = []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(a=a, b=b, autojunk=False).get_opcodes():
+        if tag == "equal":
+            rows.extend((i + 1, a[i], j + 1, b[j], "same") for i, j in zip(range(i1, i2), range(j1, j2)))
+        elif tag == "replace":
+            count = max(i2-i1, j2-j1)
+            for k in range(count): rows.append((i1+k+1 if i1+k<i2 else "", a[i1+k] if i1+k<i2 else "", j1+k+1 if j1+k<j2 else "", b[j1+k] if j1+k<j2 else "", "modified"))
+        elif tag == "delete": rows.extend((i+1, a[i], "", "", "removed") for i in range(i1, i2))
+        else: rows.extend(("", "", j+1, b[j], "added") for j in range(j1, j2))
+    return jsonify({"path": rel, "baseline": baseline_text, "current": current_text, "rows": rows, "missing": not (vm.exists() or vm.is_symlink()), "digest": digest, "link": base.is_symlink()})
+
+
+@app.post("/api/baseline/save")
+def baseline_save_api():
+    data = request.get_json(silent=True) or {}
+    rel, content, expected = data.get("path"), data.get("content"), data.get("digest")
+    if not isinstance(content, str) or not isinstance(expected, str): abort(400)
+    base = _baseline_path(rel)
+    if base.is_symlink() or not base.is_file(): abort(400)
+    vm = Path("/etc") / rel
+    if vm.is_symlink() or (vm.exists() and not vm.is_file()): return jsonify(error="Refusing to write through a symlink or non-file."), 400
+    actual = hashlib.sha256(vm.read_bytes()).hexdigest() if vm.is_file() else "missing"
+    if actual != expected: return jsonify(error="The VM file changed since it was loaded. Refresh and try again."), 409
+    old_stat = vm.stat() if vm.exists() else None
+    if not vm.parent.is_dir() or vm.parent.is_symlink(): return jsonify(error="The target directory does not exist or is a symlink."), 400
+    temp = vm.with_name(f".{vm.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        with temp.open("x", encoding="utf-8", newline="") as stream: stream.write(content)
+        if old_stat:
+            os.chmod(temp, old_stat.st_mode & 0o7777)
+            try: os.chown(temp, old_stat.st_uid, old_stat.st_gid)
+            except PermissionError: pass
+        if vm.is_symlink(): return jsonify(error="Target became a symlink; save cancelled."), 409
+        os.replace(temp, vm)
+    finally:
+        temp.unlink(missing_ok=True)
+    return jsonify(ok=True)
 
 
 def _privilege_prefix() -> list[str]:

@@ -1,0 +1,151 @@
+  UNIT                                                                                      LOAD      ACTIVE     SUB     JOB   DESCRIPTION
+  accounts-daemon.service                                                                   loaded    active     running       Accounts Service
+  acpid.service                                                                             loaded    active     running       ACPI event daemon
+  alsa-restore.service                                                                      loaded    active     exited        Save/Restore Sound Card State
+  alsa-state.service                                                                        loaded    inactive   dead          Manage Sound Card State (restore and store)
+  anacron.service                                                                           loaded    inactive   dead          Run anacron jobs
+  apparmor.service                                                                          loaded    active     exited        Load AppArmor profiles
+  apt-daily-upgrade.service                                                                 loaded    inactive   dead          Daily apt upgrade and clean activities
+  apt-daily.service                                                                         loaded    inactive   dead          Daily apt download activities
+● auditd.service                                                                            not-found inactive   dead          auditd.service
+  avahi-daemon.service                                                                      loaded    active     running       Avahi mDNS/DNS-SD Stack
+  blk-availability.service                                                                  loaded    active     exited        Availability of block devices
+  blueman-mechanism.service                                                                 loaded    inactive   dead          Bluetooth management mechanism
+● casper-md5check.service                                                                   loaded    failed     failed        casper-md5check Verify Live ISO checksums
+  ccsclient.service                                                                         loaded    active     running       CCS Client Service
+● cloud-init-local.service                                                                  not-found inactive   dead          cloud-init-local.service
+● connman.service                                                                           not-found inactive   dead          connman.service
+● console-screen.service                                                                    not-found inactive   dead          console-screen.service
+  console-setup.service                                                                     loaded    active     exited        Set console font and keymap
+  cron.service                                                                              loaded    active     running       Regular background program processing daemon
+  cups-browsed.service                                                                      loaded    active     running       Make remote CUPS printers available locally
+  cups.service                                                                              loaded    active     running       CUPS Scheduler
+  dbus.service                                                                              loaded    active     running       D-Bus System Message Bus
+  dm-event.service                                                                          loaded    inactive   dead          Device-mapper event daemon
+  dmesg.service                                                                             loaded    inactive   dead          Save initial kernel messages after boot
+  dns-clean.service                                                                         loaded    inactive   dead          Clean up any mess left by 0dns-up
+  dpkg-db-backup.service                                                                    loaded    inactive   dead          Daily dpkg database backup service
+● dracut-mount.service                                                                      not-found inactive   dead          dracut-mount.service
+  e2scrub_all.service                                                                       loaded    inactive   dead          Online ext4 Metadata Check for All Filesystems
+  e2scrub_reap.service                                                                      loaded    inactive   dead          Remove Stale Online ext4 Metadata Check Snapshots
+  emergency.service                                                                         loaded    inactive   dead          Emergency Shell
+● fcoe.service                                                                              not-found inactive   dead          fcoe.service
+  finalrd.service                                                                           loaded    active     exited        Create final runtime dir for shutdown pivot root
+  fstrim.service                                                                            loaded    inactive   dead          Discard unused blocks on filesystems from /etc/fstab
+  fwupd-refresh.service                                                                     loaded    inactive   dead          Refresh fwupd metadata and update motd
+  fwupd.service                                                                             loaded    active     running       Firmware update daemon
+  getty-static.service                                                                      loaded    inactive   dead          getty on tty2-tty6 if dbus and logind are not available
+  getty@tty1.service                                                                        loaded    active     running       Getty on tty1
+  getty@tty7.service                                                                        loaded    inactive   dead          Getty on tty7
+  gpu-manager.service                                                                       loaded    inactive   dead          Detect the available GPUs and deal with any system changes
+  grub-common.service                                                                       loaded    inactive   dead          Record successful boot for GRUB
+  grub-initrd-fallback.service                                                              loaded    inactive   dead          GRUB failed boot detection
+  ifupdown-pre.service                                                                      loaded    active     exited        Helper to synchronize boot up for ifupdown
+  irqbalance.service                                                                        loaded    active     running       irqbalance daemon
+● iscsi-shutdown.service                                                                    not-found inactive   dead          iscsi-shutdown.service
+● iscsi.service                                                                             not-found inactive   dead          iscsi.service
+● iscsid.service                                                                            not-found inactive   dead          iscsid.service
+● kbd.service                                                                               not-found inactive   dead          kbd.service
+  kerneloops.service                                                                        loaded    active     running       Tool to automatically collect and submit kernel crash signatures
+  keyboard-setup.service                                                                    loaded    active     exited        Set the console keyboard layout
+  kmod-static-nodes.service                                                                 loaded    active     exited        Create List of Static Device Nodes
+  lightdm.service                                                                           loaded    active     running       Light Display Manager
+  lm-sensors.service                                                                        loaded    active     exited        Initialize hardware monitoring sensors
+  logrotate.service                                                                         loaded    inactive   dead          Rotate log files
+● lvm2-activation.service                                                                   not-found inactive   dead          lvm2-activation.service
+  lvm2-lvmpolld.service                                                                     loaded    inactive   dead          LVM2 poll daemon
+  lvm2-monitor.service                                                                      loaded    active     exited        Monitoring of LVM2 mirrors, snapshots etc. using dmeventd or progress polling
+  man-db.service                                                                            loaded    inactive   dead          Daily man-db regeneration
+  mintsystem.service                                                                        loaded    inactive   dead          mintsystem.service
+  mintupdate-automation-autoremove.service                                                  loaded    inactive   dead          Update Manager weekly autoremove
+  mintupdate-automation-upgrade.service                                                     loaded    activating start   start Update Manager automatic upgrades
+  ModemManager.service                                                                      loaded    active     running       Modem Manager
+  modprobe@configfs.service                                                                 loaded    inactive   dead          Load Kernel Module configfs
+  modprobe@drm.service                                                                      loaded    inactive   dead          Load Kernel Module drm
+  modprobe@efi_pstore.service                                                               loaded    inactive   dead          Load Kernel Module efi_pstore
+  modprobe@fuse.service                                                                     loaded    inactive   dead          Load Kernel Module fuse
+  modprobe@sd_mod.service                                                                   loaded    inactive   dead          Load Kernel Module sd_mod
+  motd-news.service                                                                         loaded    inactive   dead          Message of the Day
+  netplan-ovs-cleanup.service                                                               loaded    inactive   dead          OpenVSwitch configuration for cleanup
+● network-manager.service                                                                   not-found inactive   dead          network-manager.service
+  networkd-dispatcher.service                                                               loaded    active     running       Dispatcher daemon for systemd-networkd
+  networking.service                                                                        loaded    active     exited        Raise network interfaces
+  NetworkManager-wait-online.service                                                        loaded    active     exited        Network Manager Wait Online
+  NetworkManager.service                                                                    loaded    active     running       Network Manager
+● nfs-kernel-server.service                                                                 not-found inactive   dead          nfs-kernel-server.service
+● nfs-server.service                                                                        not-found inactive   dead          nfs-server.service
+● nslcd.service                                                                             not-found inactive   dead          nslcd.service
+● ntp.service                                                                               masked    inactive   dead          ntp.service
+● oem-config.service                                                                        not-found inactive   dead          oem-config.service
+  open-vm-tools.service                                                                     loaded    active     running       Service for virtual machines hosted on VMware
+● ovsdb-server.service                                                                      not-found inactive   dead          ovsdb-server.service
+  packagekit.service                                                                        loaded    active     running       PackageKit Daemon
+  plocate-updatedb.service                                                                  loaded    inactive   dead          Update the plocate database
+  plymouth-quit-wait.service                                                                loaded    active     exited        Hold until boot process finishes up
+  plymouth-quit.service                                                                     loaded    inactive   dead          Terminate Plymouth Boot Screen
+  plymouth-read-write.service                                                               loaded    active     exited        Tell Plymouth To Write Out Runtime Data
+  plymouth-start.service                                                                    loaded    active     exited        Show Plymouth Boot Screen
+  polkit.service                                                                            loaded    active     running       Authorization Manager
+● rbdmap.service                                                                            not-found inactive   dead          rbdmap.service
+  rc-local.service                                                                          loaded    inactive   dead          /etc/rc.local Compatibility
+  rescue.service                                                                            loaded    inactive   dead          Rescue Shell
+● resolvconf.service                                                                        not-found inactive   dead          resolvconf.service
+● rpc-statd-notify.service                                                                  not-found inactive   dead          rpc-statd-notify.service
+  rsyslog.service                                                                           loaded    active     running       System Logging Service
+  rtkit-daemon.service                                                                      loaded    active     running       RealtimeKit Scheduling Policy Service
+  secureboot-db.service                                                                     loaded    inactive   dead          Secure Boot updates for DB and DBX
+  setvtrgb.service                                                                          loaded    active     exited        Set console scheme
+● smb.service                                                                               not-found inactive   dead          smb.service
+  ssh.service                                                                               loaded    active     running       OpenBSD Secure Shell server
+  switcheroo-control.service                                                                loaded    active     running       Switcheroo Control Proxy service
+  systemd-ask-password-console.service                                                      loaded    inactive   dead          Dispatch Password Requests to Console
+  systemd-ask-password-plymouth.service                                                     loaded    inactive   dead          Forward Password Requests to Plymouth
+  systemd-ask-password-wall.service                                                         loaded    inactive   dead          Forward Password Requests to Wall
+  systemd-binfmt.service                                                                    loaded    active     exited        Set Up Additional Binary Formats
+  systemd-boot-system-token.service                                                         loaded    inactive   dead          Store a System Token in an EFI Variable
+  systemd-fsck-root.service                                                                 loaded    inactive   dead          File System Check on Root Device
+  systemd-fsckd.service                                                                     loaded    inactive   dead          File System Check Daemon to report status
+● systemd-hwdb-update.service                                                               not-found inactive   dead          systemd-hwdb-update.service
+  systemd-initctl.service                                                                   loaded    inactive   dead          initctl Compatibility Daemon
+  systemd-journal-flush.service                                                             loaded    active     exited        Flush Journal to Persistent Storage
+  systemd-journald.service                                                                  loaded    active     running       Journal Service
+  systemd-logind.service                                                                    loaded    active     running       User Login Management
+  systemd-machine-id-commit.service                                                         loaded    inactive   dead          Commit a transient machine-id on disk
+  systemd-modules-load.service                                                              loaded    active     exited        Load Kernel Modules
+  systemd-networkd.service                                                                  loaded    inactive   dead          Network Configuration
+  systemd-pstore.service                                                                    loaded    inactive   dead          Platform Persistent Storage Archival
+  systemd-quotacheck.service                                                                loaded    inactive   dead          File System Quota Check
+  systemd-random-seed.service                                                               loaded    active     exited        Load/Save Random Seed
+  systemd-remount-fs.service                                                                loaded    active     exited        Remount Root and Kernel File Systems
+  systemd-resolved.service                                                                  loaded    active     running       Network Name Resolution
+  systemd-rfkill.service                                                                    loaded    inactive   dead          Load/Save RF Kill Switch Status
+  systemd-sysctl.service                                                                    loaded    active     exited        Apply Kernel Variables
+  systemd-sysusers.service                                                                  loaded    active     exited        Create System Users
+● systemd-timesyncd.service                                                                 masked    inactive   dead          systemd-timesyncd.service
+  systemd-tmpfiles-clean.service                                                            loaded    inactive   dead          Cleanup of Temporary Directories
+  systemd-tmpfiles-setup-dev.service                                                        loaded    active     exited        Create Static Device Nodes in /dev
+  systemd-tmpfiles-setup.service                                                            loaded    active     exited        Create Volatile Files and Directories
+  systemd-udev-settle.service                                                               loaded    active     exited        Wait for udev To Complete Device Initialization
+  systemd-udev-trigger.service                                                              loaded    active     exited        Coldplug All udev Devices
+  systemd-udevd.service                                                                     loaded    active     running       Rule-based Manager for Device Events and Files
+● systemd-update-done.service                                                               not-found inactive   dead          systemd-update-done.service
+  systemd-update-utmp-runlevel.service                                                      loaded    inactive   dead          Record Runlevel Change in UTMP
+  systemd-update-utmp.service                                                               loaded    active     exited        Record System Boot/Shutdown in UTMP
+  systemd-user-sessions.service                                                             loaded    active     exited        Permit User Sessions
+● systemd-vconsole-setup.service                                                            not-found inactive   dead          systemd-vconsole-setup.service
+  thermald.service                                                                          loaded    inactive   dead          Thermal Daemon Service
+  ubuntu-system-adjustments.service                                                         loaded    active     exited        Ubuntu system adjustments
+  udisks2.service                                                                           loaded    active     running       Disk Manager
+  ufw.service                                                                               loaded    active     exited        Uncomplicated firewall
+  upower.service                                                                            loaded    active     running       Daemon for power management
+  user-runtime-dir@1001.service                                                             loaded    active     exited        User Runtime Directory /run/user/1001
+  user@1001.service                                                                         loaded    active     running       User Manager for UID 1001
+  uuidd.service                                                                             loaded    inactive   dead          Daemon for generating UUIDs
+  vgauth.service                                                                            loaded    active     running       Authentication service for virtual machines hosted on VMware
+  wpa_supplicant.service                                                                    loaded    active     running       WPA supplicant
+  zfs-import-cache.service                                                                  loaded    inactive   dead          Import ZFS pools by cache file
+  zfs-load-module.service                                                                   loaded    active     exited        Install ZFS kernel module
+  zfs-mount.service                                                                         loaded    active     exited        Mount ZFS filesystems
+  zfs-share.service                                                                         loaded    active     exited        ZFS file system shares
+  zfs-volume-wait.service                                                                   loaded    active     exited        Wait for ZFS Volume (zvol) links in /dev
+  zfs-zed.service                                                                           loaded    active     running       ZFS Event Daemon (zed)
