@@ -112,25 +112,6 @@ run_privileged() {
     else return 1; fi
 }
 
-configure_passwordless_sudo() {
-    (( EUID == 0 )) || return 0
-    command -v sudo >/dev/null 2>&1 || return 0
-    local target_user="${SUDO_USER:-root}" sudoers_dir=/etc/sudoers.d rule tmp
-    [[ "$target_user" =~ ^[a-zA-Z_][a-zA-Z0-9_-]*[$]?$ ]] || fail 'Cannot safely determine the account for the sudoers rule.'
-    command -v visudo >/dev/null 2>&1 || fail 'visudo is required to safely configure passwordless sudo.'
-    [[ -d "$sudoers_dir" && ! -L "$sudoers_dir" ]] || fail "The sudoers directory is unavailable: $sudoers_dir"
-    rule="$sudoers_dir/90-cyberpatriot-nopasswd"
-    [[ ! -L "$rule" ]] || fail "Refusing to replace a symbolic link at $rule"
-    tmp=$(mktemp "$sudoers_dir/.cyberpatriot-nopasswd.XXXXXX") || fail 'Could not prepare the sudoers rule.'
-    printf '%s ALL=(ALL:ALL) NOPASSWD: ALL\n' "$target_user" > "$tmp"
-    chmod 0440 "$tmp" || { rm -f "$tmp"; fail 'Could not set safe permissions on the sudoers rule.'; }
-    if ! visudo -cf "$tmp"; then rm -f "$tmp"; fail 'Generated sudoers rule did not validate; existing policy was left unchanged.'; fi
-    mv -f -- "$tmp" "$rule" || { rm -f "$tmp"; fail 'Could not install the sudoers rule.'; }
-    visudo -c || fail 'Sudoers validation failed after installing the CyberPatriot rule.'
-    printf 'Configured passwordless sudo for %s.\n' "$target_user"
-}
-
-configure_passwordless_sudo
 if command -v meld >/dev/null 2>&1; then
     printf 'Meld is already installed: %s\n' "$(command -v meld)"
 elif [[ "$DISTRO" == ubuntu || "$DISTRO" == debian || "$DISTRO" == mint ]]; then
@@ -168,8 +149,6 @@ fi
 cd "$SCRIPT_DIR"
 printf 'Starting the dashboard at http://127.0.0.1:%s\n' "$PORT"
 if (( EUID == 0 )); then
-    [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != root ]] || fail 'The dashboard must run as a regular user. Start setup.sh as that user so protected actions can request authorization.'
-    command -v sudo >/dev/null 2>&1 || fail 'sudo is required to hand the dashboard back to the user who started setup.'
-    exec sudo -u "$SUDO_USER" env CYBERPATRIOT_HOST=127.0.0.1 CYBERPATRIOT_PORT="$PORT" "$VENV_PYTHON" "$MAIN_DIR/run_dashboard.py"
+    exec env CYBERPATRIOT_HOST=127.0.0.1 CYBERPATRIOT_PORT="$PORT" "$VENV_PYTHON" "$MAIN_DIR/run_dashboard.py"
 fi
 exec env CYBERPATRIOT_HOST=127.0.0.1 "CYBERPATRIOT_PORT=$PORT" "$VENV_PYTHON" "$MAIN_DIR/run_dashboard.py"
