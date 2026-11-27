@@ -32,7 +32,9 @@ parse_authorized_accounts() {
                     pending_admin=''
                 else
                     [[ -z "$pending_admin" ]] || { echo "Missing administrator password before line $line_number." >&2; return 1; }
-                    if [[ "$line" =~ ^([A-Za-z_][A-Za-z0-9_.-]*\$?)([[:space:]]+\(you\))?$ ]]; then
+                    # CyberPatriot appends "(you)" to the signed-in admin;
+                    # keep only the username when adding it to the allowlists.
+                    if [[ "$line" =~ ^([A-Za-z_][A-Za-z0-9_.-]*\$?)([[:space:]]+\([Yy][Oo][Uu]\))?$ ]]; then
                         pending_admin=${BASH_REMATCH[1]}
                     else
                         echo "Invalid administrator entry on line $line_number." >&2; return 1

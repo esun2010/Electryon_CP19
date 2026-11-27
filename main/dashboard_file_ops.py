@@ -40,14 +40,16 @@ def signature(path: Path):
     raise ValueError(f"unsupported path type: {path}")
 
 
-def safe_source(raw: str, backup_root: Path) -> Path:
+def safe_source(raw: str, backup_root: Path, *, allow_symlink: bool = False) -> Path:
     path = Path(raw)
     if not path.is_absolute() or path == Path("/") or ".." in path.parts:
         raise ValueError(f"unsafe configuration path: {raw}")
     if path == backup_root or backup_root in path.parents:
         raise ValueError(f"configuration path is inside backup storage: {raw}")
     if path.is_symlink():
-        raise ValueError(f"symbolic-link configuration paths are not backed up: {raw}")
+        if not allow_symlink:
+            raise ValueError(f"symbolic-link configuration paths are not backed up: {raw}")
+        return path
     if path.exists() and not (path.is_file() or path.is_dir()):
         raise ValueError(f"unsupported configuration path type: {raw}")
     return path
@@ -100,8 +102,12 @@ def chown_tree(path: Path, uid: int, gid: int, *, readable: bool = False):
 def backup(args):
     root = Path(args.backup_root).resolve()
     entries = []
+    skipped = []
     for raw in args.paths:
-        path = safe_source(raw, root)
+        path = safe_source(raw, root, allow_symlink=True)
+        if path.is_symlink():
+            skipped.append({"path": str(path), "reason": "symbolic link"})
+            continue
         before = signature(path)
         entries.append({"path": str(path), "existed": before is not None, "signature": before,
                         "metadata": None if before is None else metadata_tree(path)})
@@ -121,7 +127,7 @@ def backup(args):
                 for item in [target, *target.rglob("*")] if target.is_dir() else [target]:
                     if not item.is_symlink():
                         os.chmod(item, stat.S_IMODE(item.stat().st_mode) | (0o500 if item.is_dir() else 0o400))
-        record = {"id": snapshot_id, "script": args.script, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "snapshot": str(snapshot), "entries": entries}
+        record = {"id": snapshot_id, "script": args.script, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "snapshot": str(snapshot), "entries": entries, "skipped": skipped}
         with (root / ".catalog.lock").open("a+") as lock:
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
             data = read_catalog(root)

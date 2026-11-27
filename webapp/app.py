@@ -45,7 +45,6 @@ TASKS = [
     {"id": "pol", "name": "Password Policy", "script": "password_management/pwd_policy.sh", "configs": ["/etc/login.defs", "/etc/security/pwquality.conf", "/etc/security/faillock.conf", "/etc/pam.d/common-auth", "/etc/pam.d/common-account", "/etc/pam.d/common-password", "/etc/pam.d/common-session", "/etc/pam.d/common-session-noninteractive", "/usr/share/pam-configs/cyberpatriot-faillock-preauth", "/usr/share/pam-configs/cyberpatriot-faillock-authfail", "/etc/pam.d/passwd", "/etc/login.conf", "/etc/login.conf.db", "/etc/apt", "/var/lib/pam", "/etc/shadow"]},
     {"id": "log", "name": "Guest Login", "script": "config/login.sh", "configs": ["/etc/lightdm", "/etc/gdm3", "/etc/sddm.conf", "/usr/local/etc/lightdm", "/etc/passwd", "/etc/shadow", "/etc/group", "/etc/gshadow", "/etc/passwd-", "/etc/shadow-", "/etc/group-", "/etc/gshadow-", "/etc/master.passwd", "/etc/pwd.db", "/etc/spwd.db"]},
     {"id": "per", "name": "File Permissions", "script": "config/file_permissions.sh", "configs": ["/etc", "/usr/local/etc", "/usr/lib/systemd/system", "/usr/share/ca-certificates", "/usr/share/certs", "/etc/pki", "/usr/local/share/ca-certificates", "/usr/local/share/certs", "/lib/security", "/lib64/security", "/usr/lib/security", "/usr/lib64/security", "/boot/grub/grub.cfg", "/boot/grub2/grub.cfg", "/boot/efi/EFI/ubuntu/grub.cfg", "/boot/efi/EFI/centos/grub.cfg", "/boot/efi/EFI/redhat/grub.cfg", "/boot/loader/entries", "/etc/rc.d", "/usr/local/etc/rc.d", "/etc/rc.conf.d", "/usr/local/etc/rc.conf.d"]},
-    {"id": "updates-auto", "name": "Daily Update Checks", "script": "config/automatic_updates.sh", "configs": ["/etc/apt/apt.conf.d/20auto-upgrades"]},
     {"id": "cpkg", "name": "Package Comparison", "script": "compare/compare_pkgs.sh", "logs": ["log/pkgs_log.txt"]},
     {"id": "csvc", "name": "Service Comparison", "script": "compare/compare_services.sh", "logs": ["log/services_log.txt"]},
     {"id": "pkg", "name": "Bad Packages", "script": "rm_stuff/bad_pkg.sh", "edit_packages": True, "configs": ["/etc", "/usr/local/etc"]},
@@ -70,13 +69,6 @@ INPUT_EDITOR_DETAILS = {
     "input/authorized_accounts.txt": ("Authorized Accounts", "Use the Authorized Administrators and Authorized Users headings. Put each administrator username on one line followed by an indented password: value line. Passwords are validated as input but existing scripts use only the usernames."),
     "compare/pkgs/safe_pkgs.txt": ("Trusted Package Reference", "Add one package name per line. Keep distribution-specific names; comparison results do not determine whether a package is safe."),
     "compare/services/safe_services.txt": ("Trusted Service Reference", "Add one service name and expected boot state per line, such as ssh.service enabled. Allowed states are enabled and disabled. Existing systemctl list-units output is also accepted for runtime comparisons."),
-}
-
-UPDATE_ACTION = {
-    "id": "updates",
-    "name": "Updates and APT Reset",
-    "description": "Runs the initial startup repair and package refresh/upgrade steps used by main/run_all.sh.",
-    "configs": ["/etc/environment", "/etc/apt"],
 }
 
 @app.post("/distribution")
@@ -166,7 +158,7 @@ def _baseline_tree() -> dict[str, Any]:
 
 @app.get("/baselining")
 def baselining():
-    return render_template("baselining.html", distribution=_distribution())
+    return render_template("baselining.html", distribution=_distribution(), meld_message="")
 
 
 @app.get("/api/baseline")
@@ -183,11 +175,13 @@ def baseline_file_api():
     elif base.is_file(): baseline_text = base.read_text(encoding="utf-8", errors="replace")
     else: abort(400)
     unreadable = False
+    same = False
     try:
         vm_link = vm.is_symlink()
         vm_exists = vm_link or vm.exists()
         vm_file = not vm_link and vm.is_file()
         current_text = vm.read_text(encoding="utf-8", errors="replace") if vm_file else ""
+        same = vm_file and base.read_bytes() == vm.read_bytes()
     except OSError:
         vm_link = False
         vm_exists = True
@@ -205,7 +199,27 @@ def baseline_file_api():
             for k in range(count): rows.append((i1+k+1 if i1+k<i2 else "", a[i1+k] if i1+k<i2 else "", j1+k+1 if j1+k<j2 else "", b[j1+k] if j1+k<j2 else "", "modified"))
         elif tag == "delete": rows.extend((i+1, a[i], "", "", "removed") for i in range(i1, i2))
         else: rows.extend(("", "", j+1, b[j], "added") for j in range(j1, j2))
-    return jsonify({"path": rel, "baseline": baseline_text, "current": current_text, "rows": rows, "missing": not vm_exists, "unreadable": unreadable, "digest": digest, "link": base.is_symlink()})
+    return jsonify({"path": rel, "baseline": baseline_text, "current": current_text, "rows": rows, "same": same and not unreadable, "missing": not vm_exists, "unreadable": unreadable, "digest": digest, "link": base.is_symlink()})
+
+
+@app.post("/baselining/meld")
+def baseline_meld():
+    rel = request.form.get("path", "")
+    base = _baseline_path(rel)
+    vm = Path("/etc") / rel
+    try:
+        if base.is_symlink() or not base.is_file():
+            error = "The selected baseline is not a regular file."
+        elif vm.is_symlink() or not vm.is_file():
+            error = "The matching VM file is missing or is a symbolic link."
+        else:
+            error = _launch_meld(base, vm)
+    except OSError as exc:
+        error = f"The matching VM file could not be checked: {exc}"
+    return render_template(
+        "baselining.html", distribution=_distribution(),
+        meld_message=error or "Meld comparison launched.",
+    ), 400 if error else 200
 
 
 @app.post("/api/baseline/save")
@@ -246,9 +260,6 @@ def _privilege_prefix() -> list[str]:
                 return [executable, "-n"]
         except OSError:
             continue
-    graphical_privilege = shutil.which("pkexec")
-    if graphical_privilege and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
-        return [graphical_privilege]
     return []
 
 
@@ -256,7 +267,10 @@ def _helper(*args: str) -> dict[str, Any]:
     try:
         BACKUP_ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
         os.chmod(BACKUP_ROOT, 0o700)
-        command = [*_privilege_prefix(), sys.executable, str(HELPER_PATH), "--backup-root", str(BACKUP_ROOT), "--uid", str(os.getuid()), "--gid", str(os.getgid()), *args]
+        privilege = _privilege_prefix()
+        if not privilege:
+            return {"error": "Non-interactive sudo or doas is not configured. Run dashboard setup with an administrator; no authentication dialog was opened."}
+        command = [*privilege, sys.executable, str(HELPER_PATH), "--backup-root", str(BACKUP_ROOT), "--uid", str(os.getuid()), "--gid", str(os.getgid()), *args]
         result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False)
     except OSError as exc:
         return {"error": str(exc)}
@@ -496,33 +510,6 @@ def _config_candidates(script: str, task: dict[str, Any] | None) -> list[str]:
     return result
 
 
-def _run_update_steps(run_id: str, stderr_path: Path) -> list[str]:
-    env = os.environ.copy()
-    env["PATH"] = "/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/sbin:/usr/local/bin"
-    env["ROOT"] = str(ROOT)
-    distro = _distribution()
-    if distro in ("ubuntu", "debian", "mint"):
-        steps = 'source "$ROOT/config/logging.sh"; init_logging; source "$ROOT/service_helpers/startup_repair.sh"; startup_repair; apt-get update; backup_package_configuration; DEBIAN_FRONTEND=noninteractive apt-get upgrade -y -qq'
-    else:
-        raise RuntimeError("The existing distribution detector could not identify a supported system; update action was not run.")
-    output_path = ROOT / "log" / "webapp-runs" / f"{run_id}.log"
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    with output_path.open("ab") as output, stderr_path.open("wb") as errors:
-        command = ["bash", "-c", "set -euo pipefail; " + steps]
-        output.write(("$ " + " ".join(command) + "\n").encode())
-        output.flush()
-        privilege = _privilege_prefix()
-        if not privilege:
-            raise RuntimeError("Configure sudo or doas, or launch from a graphical Linux session with pkexec available; Flask remains unprivileged.")
-        proc = subprocess.run([*privilege, *command], cwd=ROOT, env=env, stdout=output, stderr=errors, check=False)
-        if proc.returncode != 0:
-            raise subprocess.CalledProcessError(proc.returncode, command)
-    if stderr_path.is_file():
-        with output_path.open("ab") as output, stderr_path.open("rb") as errors:
-            shutil.copyfileobj(errors, output)
-    return [str(output_path.relative_to(ROOT))]
-
-
 def _execute_script(script: str, run_id: str) -> None:
     if script in {"compare/compare_pkgs.sh", "compare/compare_services.sh"}:
         lock = COMPARE_LOCKS.setdefault(script, threading.Lock())
@@ -541,7 +528,7 @@ def _execute_script_impl(script: str, run_id: str) -> None:
         return
     privilege = _privilege_prefix()
     if not privilege:
-        _finish_run(script, run_id, 1, "Configure sudo or doas, or use a graphical Linux session with pkexec available; the Flask server stays unprivileged.", {})
+        _finish_run(script, run_id, 1, "Non-interactive sudo or doas is not configured. Run dashboard setup with an administrator; no authentication dialog was opened.", {})
         return
     script_args = task.get("args", []) if task and task.get("script") == script else task.get("second", {}).get("args", []) if task else []
     command = [*privilege, "bash", str(script_path), *(str(ROOT / value) if not Path(value).is_absolute() else value for value in script_args)]
@@ -596,8 +583,6 @@ def _finish_run(script: str, run_id: str, code: int, message: str, extra: dict[s
 
 @app.get("/")
 def dashboard():
-    update_status = _status("__updates__")
-    update_files = _files_for_updates()
     aggregate = [name for name in ("main/all_logs.txt", "main/all_logs(2).txt") if _is_regular_view_file(name)]
     distribution_file = ROOT / "input" / "distribution.txt"
     selected_distribution = "auto"
@@ -605,21 +590,17 @@ def dashboard():
         selected_distribution = next((line.strip() for line in distribution_file.read_text(encoding="utf-8").splitlines() if line.strip() and not line.lstrip().startswith("#")), "auto")
     except OSError:
         pass
-    return render_template("dashboard.html", tasks=_all_tasks(), inputs=INPUT_FILES, update=UPDATE_ACTION, update_status=update_status, update_files=update_files, aggregate=aggregate, selected_distribution=selected_distribution, update_review=url_for("review_run", backup_id=update_status["backup_id"]) if update_status.get("backup_id") else None)
+    return render_template("dashboard.html", tasks=_all_tasks(), inputs=INPUT_FILES, aggregate=aggregate, selected_distribution=selected_distribution)
 
 
 @app.post("/run/<path:script>")
 def run_script(script: str):
-    if script != "updates":
-        task = _task_by_script(script)
-        if task is None:
-            abort(404)
-    else:
-        script = "__updates__"
+    task = _task_by_script(script)
+    if task is None:
+        abort(404)
     run_id = f"{int(time.time() * 1000)}-{os.urandom(4).hex()}"
-    status_key = "__updates__" if script == "updates" else script
-    RUNS[status_key] = {"status": "Running", "message": "Running...", "exit_code": None, "run_id": run_id}
-    worker = threading.Thread(target=_execute_updates if script == "__updates__" else _execute_script, args=(run_id,) if script == "__updates__" else (script, run_id), daemon=True)
+    RUNS[script] = {"status": "Running", "message": "Running...", "exit_code": None, "run_id": run_id}
+    worker = threading.Thread(target=_execute_script, args=(script, run_id), daemon=True)
     worker.start()
     return jsonify({"script": script, "run_id": run_id, "status": "Running", "message": "Running..."}), 202
 
@@ -658,37 +639,6 @@ def _execute_auto_run(run_id: str) -> None:
     _finish_run("__auto_run__", run_id, 1 if failed else 0, f"Auto-run complete: {len(failed)} failed out of {len(results)} scripts.", {"output": str(output_path.relative_to(ROOT)), "results": results})
 
 
-def _execute_updates(run_id: str) -> None:
-    backup = _create_backup(UPDATE_ACTION["configs"], run_id, "Updates and APT Reset")
-    if backup.get("error"):
-        _finish_run("__updates__", run_id, 1, f"Backup failed; update was not run: {backup['error']}", {"backup_error": backup["error"]})
-        return
-    output_path = ROOT / "log" / "webapp-runs" / f"{run_id}.log"
-    stderr_path = output_path.with_name(f"{run_id}-stderr.tmp")
-    if RUNS.get("__updates__", {}).get("run_id") == run_id:
-        RUNS["__updates__"]["output"] = str(output_path.relative_to(ROOT))
-    try:
-        outputs = _run_update_steps(run_id, stderr_path)
-        code, message = 0, "Ran successfully"
-    except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
-        code = getattr(exc, "returncode", 127)
-        outputs = [str(output_path.relative_to(ROOT))]
-        message = f"Failed (exit {code})"
-    error_output = _write_error_log(run_id, output_path, stderr_path if stderr_path.exists() else None, code) if code != 0 else None
-    if stderr_path.is_file():
-        with output_path.open("ab") as output, stderr_path.open("rb") as errors:
-            shutil.copyfileobj(errors, output)
-    stderr_path.unlink(missing_ok=True)
-    changes = _inspect_backup(backup["id"])
-    changed = [entry["path"] for entry in changes if entry["status"] in ("changed", "created", "deleted")]
-    if RUNS.get("__updates__", {}).get("run_id") == run_id:
-        with STATE_LOCK:
-            state = _load_state()
-            state.setdefault("modified", {})["__updates__"] = changed
-            _save_state(state)
-    _finish_run("__updates__", run_id, code, message, {"output": outputs[0] if outputs else None, "error_output": error_output, "modified": changed, "backup_id": backup["id"], "changes": changes})
-
-
 @app.get("/status/<path:script>")
 def status(script: str):
     if script == "auto-run":
@@ -704,32 +654,9 @@ def status(script: str):
                     logs.append(error_output)
         data["files"] = {"logs": logs, "configs": []}
         return jsonify(data)
-    if script == "updates":
-        script = "__updates__"
-        data = _status(script)
-        data["files"] = _files_for_updates()
-        return jsonify(data)
     data = _status(script)
     data["files"] = _files_for_script(script)
     return jsonify(data)
-
-
-def _files_for_updates() -> dict[str, list[str]]:
-    status_data = _status("__updates__")
-    logs = []
-    if status_data.get("output") and _is_regular_view_file(status_data["output"]):
-        logs.append(status_data["output"])
-    error_output = status_data.get("error_output")
-    if status_data.get("status") == "Failed" and error_output and _is_regular_view_file(error_output):
-        logs.append(error_output)
-    configs = []
-    for path in status_data.get("modified", []):
-        try:
-            if _is_regular_view_file(path):
-                configs.append(path)
-        except Exception:
-            continue
-    return {"logs": logs, "configs": configs}
 
 
 @app.get("/edit/<path:relpath>")

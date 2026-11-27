@@ -54,14 +54,5 @@
   </section>
   {% endfor %}
 
-  <section class="panel update-panel" aria-labelledby="updates-title">
-    <div class="section-heading"><div><h2 id="updates-title">Updates and APT Reset</h2></div><p>{{ update.description }}</p></div>
-    <div class="script-row" data-script="updates" data-status-url="{{ url_for('status', script='updates') }}">
-      <div class="script-label"><strong>Initial system repair and package update</strong><span>Uses the existing main/run_all.sh startup repair and update/upgrade steps.</span></div>
-      <div class="run-controls"><span class="status-message" data-status-message>{{ update_status.message or update_status.status }}</span><button class="run-button {{ update_status.status|lower }}" data-run-url="{{ url_for('run_script', script='updates') }}">Run</button></div>
-    </div>
-    <div class="file-actions" data-files-container>{% for file in update_files.logs %}<a class="button file-button" href="{{ url_for('view_file', path=file) }}">Log: {{ file }}</a>{% endfor %}{% for file in update_files.configs %}<a class="button file-button" href="{{ url_for('view_file', path=file) }}">Config: {{ file }}</a>{% endfor %}</div>
-    <div class="file-actions" data-review-container>{% if update_review %}<a class="button secondary" href="{{ update_review }}">Review Script Changes</a>{% endif %}</div>
-  </section>
 {% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='dashboard.js') }}" defer></script>{% endblock %}

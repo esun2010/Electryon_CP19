@@ -1,8 +1,48 @@
 {% extends "base.html" %}
 {% block title %}Baselining{% endblock %}
 {% block body %}
-<div class="page-heading"><h1>Baselining</h1><p>{{ distribution|title }} trusted configuration compared with this VM's /etc.</p></div>
-<div class="baseline-toolbar"><button class="button secondary" id="refresh">Refresh</button><span id="notice" role="status"></span><span class="legend"><i class="dot modified"></i> Modified <i class="dot missing"></i> Missing <i class="dot unreadable"></i> Not readable by dashboard</span></div>
-<div class="baseline-layout"><aside class="baseline-tree panel"><h2>Configuration</h2><div id="tree"></div></aside><section class="baseline-work panel"><div class="diff-head"><div><strong id="selected">Select a file</strong><div id="missing"></div></div><span><button class="button secondary" id="edit" disabled>Edit</button> <button class="button save-button" id="save" disabled>Save VM file</button></span></div><div class="diff-columns"><div><h3>Safe baseline</h3><div id="left-lines" class="diff-view"></div></div><div><h3>Current VM</h3><div id="right-view" class="diff-view"></div><textarea id="current" spellcheck="false" hidden></textarea></div></div></section></div>
+<div class="page-heading">
+  <h1>Baselining</h1>
+  <p>{{ distribution|title }} trusted configuration compared with this VM's /etc.</p>
+</div>
+<div class="baseline-toolbar">
+  <button class="button secondary" id="refresh" type="button">Refresh</button>
+  <button class="button secondary" id="hide-same" type="button" aria-pressed="false">Hide same</button>
+  <span id="notice" data-initial-message="{{ meld_message|default('', true) }}" role="status"></span>
+  <span class="legend"><i class="dot modified"></i> Modified <i class="dot missing"></i> Missing <i class="dot unreadable"></i> Not readable by dashboard</span>
+</div>
+<div class="baseline-layout">
+  <aside class="baseline-tree panel">
+    <h2>Configuration</h2>
+    <div id="tree"></div>
+  </aside>
+  <section class="baseline-work panel">
+    <div class="diff-head">
+      <div class="diff-selection">
+        <strong id="selected">Select a file</strong>
+        <div id="missing"></div>
+      </div>
+      <div class="baseline-actions">
+        <button class="button secondary" id="edit" type="button" disabled>Edit</button>
+        <button class="button save-button" id="save" type="button" disabled>Save VM file</button>
+        <form id="meld-form" method="post" action="{{ url_for('baseline_meld') }}">
+          <input id="meld-path" type="hidden" name="path">
+          <button class="button secondary" id="meld" type="submit" disabled>Open in Meld</button>
+        </form>
+      </div>
+    </div>
+    <div class="diff-columns">
+      <div class="diff-column">
+        <h3>Safe baseline</h3>
+        <div id="left-lines" class="diff-view"></div>
+      </div>
+      <div class="diff-column">
+        <h3>Current VM</h3>
+        <div id="right-view" class="diff-view"></div>
+        <textarea id="current" spellcheck="false" hidden></textarea>
+      </div>
+    </div>
+  </section>
+</div>
 {% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='baseline.js') }}"></script>{% endblock %}

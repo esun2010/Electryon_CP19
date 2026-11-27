@@ -9,7 +9,7 @@ main() {
     LOG_FILE="$SECOND_ROOT/log/media_cleanup(2).txt"
     prepare_review_logs "$LOG_FILE" || return 1
     init_logging
-    chmod 600 "$LOG_FILE" || return 1
+    chmod 644 "$LOG_FILE" || return 1
     media_cleanup
 }
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then main "$@"; fi
