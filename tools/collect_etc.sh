@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Collect selected Linux configuration into baseline/etc.
+# Collect selected Linux configuration from /etc into the distro folder.
 
 set -u
 
@@ -16,7 +16,6 @@ load_distribution || {
 }
 
 DEST="$REPO_ROOT/${CP_DISTRO}_etc"
-MANIFEST="$DEST/collection_manifest.txt"
 
 mkdir -p "$DEST"
 
@@ -97,37 +96,23 @@ DIRS=(
 echo "Collecting configuration from /etc..."
 echo "Repository: $REPO_ROOT"
 
-{
-    echo "Configuration collection"
-    echo "Date: $(date)"
-    echo "Hostname: $(hostname)"
-    echo
-} > "$MANIFEST"
-
 copy_path() {
     local path="$1"
-    local relative_path="${path#/}"
+    local relative_path="${path#/etc/}"
     local destination_path="$DEST/$relative_path"
 
     if [ ! -e "$path" ] && [ ! -L "$path" ]; then
-        echo "[MISSING] $path" | tee -a "$MANIFEST"
+        echo "[MISSING] $path"
         return
     fi
 
-    # Preserve existing files and directories in the destination. For a
-    # directory, rsync skips matching existing contents while still adding
-    # any files that have not been collected yet.
+    # Skip anything that has already been collected.
     if [ -e "$destination_path" ] || [ -L "$destination_path" ]; then
-        if [ -d "$path" ] && [ -d "$destination_path" ]; then
-            echo "[EXISTS] $path (copying only missing contents)" | tee -a "$MANIFEST"
-        else
-            echo "[SKIPPED] $path (already exists in destination)" | tee -a "$MANIFEST"
-            return
-        fi
+        echo "[SKIPPED] $path (already exists in destination)"
+        return
     fi
 
-    if sudo rsync -aR \
-        --ignore-existing \
+    if sudo rsync -a \
         --exclude='*.key' \
         --exclude='*.keyfile' \
         --exclude='*.pem' \
@@ -136,9 +121,9 @@ copy_path() {
         --exclude='auth.conf.d/' \
         "$path" "$DEST/"; then
 
-        echo "[COPIED] $path" | tee -a "$MANIFEST"
+        echo "[COPIED] $path"
     else
-        echo "[ERROR] $path" | tee -a "$MANIFEST"
+        echo "[ERROR] $path"
     fi
 }
 
@@ -156,4 +141,3 @@ sudo chown -R "$(id -u):$(id -g)" "$DEST"
 echo
 echo "Collection complete."
 echo "Output: $DEST"
-echo "Manifest: $MANIFEST"

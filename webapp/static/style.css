@@ -122,3 +122,6 @@ textarea:focus { border-color: white; box-shadow: 0 0 0 2px rgba(255,255,255,.13
 .line-text{flex:1 1 0;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
 #current[hidden]{display:none}
 @media(max-width:800px){.baseline-layout{grid-template-columns:minmax(0,1fr)}.diff-columns{grid-template-columns:minmax(0,1fr)}}
+.service-log-help{margin:0 0 14px;padding:12px 15px;border:1px solid var(--border);border-radius:9px;background:var(--surface-raised)}
+.service-log-help ul{margin:7px 0;padding-left:1.4rem}
+.service-log-help p{margin:8px 0 0}

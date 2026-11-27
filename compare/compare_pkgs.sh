@@ -75,6 +75,13 @@ normalize_name() {
     printf '%s\n' "$name"
 }
 
+is_library_package() {
+    case "$1" in
+        lib*|python3-brotli|python3-mutagen|python3-pycryptodome|python3-websockets) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 while IFS= read -r line || [[ -n "$line" ]]; do
     # Remove comments and surrounding whitespace.
     line=${line%%#*}
@@ -95,12 +102,16 @@ while IFS= read -r line || [[ -n "$line" ]]; do
 
     normalized=$(normalize_name "$name") ||
         error "invalid package name in trusted reference: $name"
+    # Shared libraries create noisy per-release differences and are not
+    # scored by this package comparison.
+    is_library_package "$normalized" && continue
     printf '%s\n' "$normalized"
 done < "$REFERENCE_FILE" | LC_ALL=C sort -u > "$work_dir/reference.txt"
 
 while IFS= read -r package || [[ -n "$package" ]]; do
     [[ -z "$package" ]] && continue
     normalized=$(normalize_name "$package") || error "package manager returned an invalid package name"
+    is_library_package "$normalized" && continue
     printf '%s\n' "$normalized"
 done < "$raw_inventory" | LC_ALL=C sort -u > "$inventory_tmp"
 

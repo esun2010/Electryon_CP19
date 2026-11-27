@@ -760,12 +760,12 @@ def view_file():
         filepath = str(candidate if candidate.is_absolute() else ROOT / candidate)
         return render_template("viewer.html", filename=candidate.name or "File", filepath=filepath, content="", error="This path cannot be read from the dashboard."), 404
     if not path.is_file() or path.is_symlink():
-        return render_template("viewer.html", filename=path.name, filepath=str(path), content="", error="File does not exist or is not a regular file."), 404
+        return render_template("viewer.html", filename=path.name, filepath=str(path), content="", error="File does not exist or is not a regular file.", service_log=path == ROOT / "log" / "services_log.txt"), 404
     try:
         content = path.read_text(encoding="utf-8", errors="replace")
     except OSError as exc:
-        return render_template("viewer.html", filename=path.name, filepath=str(path), content="", error=str(exc)), 404
-    return render_template("viewer.html", filename=path.name, filepath=str(path), content=content, error=None)
+        return render_template("viewer.html", filename=path.name, filepath=str(path), content="", error=str(exc), service_log=path == ROOT / "log" / "services_log.txt"), 404
+    return render_template("viewer.html", filename=path.name, filepath=str(path), content=content, error=None, service_log=path == ROOT / "log" / "services_log.txt")
 
 
 @app.get("/api/dashboard")

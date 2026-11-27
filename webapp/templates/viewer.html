@@ -3,6 +3,19 @@
 {% block body %}
   <div class="page-heading"><h1>{{ filename }}</h1><p class="file-path">{{ filepath }}</p></div>
   <section class="panel viewer-panel">
+    {% if service_log|default(false) %}
+    <aside class="service-log-help" aria-label="Service comparison label guide">
+      <strong>Service comparison labels</strong>
+      <ul>
+        <li><code>[active]</code> — a service expected to be inactive is currently running.</li>
+        <li><code>[inactive]</code> — a service expected to be active isn’t running.</li>
+        <li><code>[enabled]</code> — a service expected to be disabled is set to start automatically, or a protected service is enabled.</li>
+        <li><code>[disabled]</code> — a service expected to start automatically is disabled.</li>
+        <li><code>[extra]</code> — a service appears in the current inventory but isn’t in the trusted reference.</li>
+      </ul>
+      <p><code>active</code>/<code>inactive</code> describe whether a service is running now. <code>enabled</code>/<code>disabled</code> describe whether it starts automatically. A clean comparison produces an empty findings log.</p>
+    </aside>
+    {% endif %}
     {% if error %}<p class="error-banner">Unable to read file: {{ error }}</p>{% else %}<pre class="file-content">{{ content }}</pre>{% endif %}
     <div class="form-actions"><a class="button secondary" href="{{ url_for('dashboard') }}">Back to Dashboard</a></div>
   </section>
