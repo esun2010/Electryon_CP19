@@ -53,10 +53,13 @@ secure_account_permissions() {
     done
     # Debian/Ubuntu uses the shadow group for privileged password readers.
     if getent group shadow >/dev/null; then shadow_group=shadow; fi
-    for path in /etc/passwd /etc/group /etc/passwd- /etc/group-; do
+    for path in /etc/passwd /etc/group; do
         secure_path "$path" 644 root root || return 1
-        # These public databases must remain readable for user/group lookup.
         [[ ! -f "$path" ]] || audit_chmod 644 "$path" || return 1
+    done
+    for path in /etc/passwd- /etc/group-; do
+        secure_path "$path" 600 root root || return 1
+        [[ ! -f "$path" ]] || audit_chmod 600 "$path" || return 1
     done
     for path in /etc/shadow /etc/gshadow /etc/shadow- /etc/gshadow-; do
         secure_path "$path" 640 root "$shadow_group" || return 1
@@ -72,6 +75,8 @@ secure_auth_permissions() {
     secure_path /etc/security/opasswd 600 || return 1
     secure_path /etc/security/opasswd.old 600 || return 1
     secure_tree /etc/security || return 1
+    # This vendor script is executable; retain its shipped execute permissions.
+    [[ ! -f /etc/security/namespace.init ]] || audit_chmod 755 /etc/security/namespace.init || return 1
     # Handle both lib64 layouts and Debian/Ubuntu multiarch module directories.
     for path in /usr/lib64/security /lib64/security /usr/lib/security /lib/security \
                 /usr/lib/*-linux-gnu/security /lib/*-linux-gnu/security; do

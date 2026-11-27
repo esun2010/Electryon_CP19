@@ -15,7 +15,6 @@ import sys
 import threading
 import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
@@ -41,7 +40,7 @@ app.secret_key = os.environ.get("CYBERPATRIOT_FLASK_SECRET", "local-cyberpatriot
 TASKS = [
     {"id": "usr", "name": "User Management", "script": "user_management/user_management.sh", "logs": ["log/unauth_users(2).txt", "log/unauth_admins(2).txt", "log/uid_zero_users.txt"], "edit_lists": [("Edit Authorized Accounts", "input/authorized_accounts.txt")], "second": {"name": "User Cleanup", "script": "user_management/user_management_2.sh", "logs": ["log/user_management(2).txt"]}},
     {"id": "mp3", "name": "Media Inventory", "script": "rm_stuff/rm_mp3+.sh", "logs": ["log/media_files(2).txt"], "second": {"name": "Media Cleanup", "script": "rm_stuff/rm_mp3+_2.sh", "logs": ["log/media_cleanup(2).txt"]}},
-    {"id": "ker", "name": "Kernel Hardening", "script": "config/kernel.sh", "configs": ["/etc/sysctl.d/99-hardening.conf", "/etc/sysctl.conf", "/etc/sudoers", "/etc/polkit-1/rules.d/00-cyberpatriot-admins.rules", "/usr/local/etc/sudoers", "/usr/local/etc/polkit-1/rules.d", "/etc/rc.conf", "/etc/fstab"]},
+    {"id": "ker", "name": "Kernel Hardening", "script": "config/kernel.sh", "configs": ["/etc/sysctl.d/99-zz-hardening.conf", "/etc/sysctl.conf", "/etc/sudoers", "/etc/polkit-1/rules.d/00-cyberpatriot-admins.rules", "/usr/local/etc/sudoers", "/usr/local/etc/polkit-1/rules.d", "/etc/rc.conf", "/etc/fstab"]},
     {"id": "sys", "name": "System Components", "script": "config/system_hardening.sh", "configs": ["/etc/nsswitch.conf", "/etc/ssl/openssl.cnf", "/etc/ssl/private", "/etc/ssl/certs", "/etc/ssl/untrusted", "/etc/default/grub", "/boot/grub/grub.cfg", "/boot/grub2/grub.cfg", "/boot/loader.conf", "/boot/loader.conf.local", "/boot/loader.rc", "/boot/loader.conf.d", "/boot/loader/entries", "/etc/selinux/config", "/etc/dhcp/dhclient.conf", "/etc/dhcp/dhclient-enter-hooks.d", "/etc/dhcp/dhclient-exit-hooks.d", "/etc/sysctl.conf", "/etc/rc.conf", "/etc/rc.conf.local", "/etc/fstab", "/etc/hosts", "/usr/lib/systemd/system", "/usr/share/ca-certificates", "/usr/share/certs", "/etc/pki", "/usr/local/share/ca-certificates", "/usr/local/share/certs", "/usr/local/etc/ssl/certs", "/etc/rc.d", "/usr/local/etc/rc.d", "/etc/rc.conf.d", "/usr/local/etc/rc.conf.d"]},
     {"id": "pol", "name": "Password Policy", "script": "password_management/pwd_policy.sh", "configs": ["/etc/login.defs", "/etc/security/pwquality.conf", "/etc/security/faillock.conf", "/etc/pam.d/common-auth", "/etc/pam.d/common-account", "/etc/pam.d/common-password", "/etc/pam.d/common-session", "/etc/pam.d/common-session-noninteractive", "/usr/share/pam-configs/cyberpatriot-faillock-preauth", "/usr/share/pam-configs/cyberpatriot-faillock-authfail", "/etc/pam.d/passwd", "/etc/login.conf", "/etc/login.conf.db", "/etc/apt", "/var/lib/pam", "/etc/shadow"]},
     {"id": "log", "name": "Guest Login", "script": "config/login.sh", "configs": ["/etc/lightdm", "/etc/gdm3", "/etc/sddm.conf", "/usr/local/etc/lightdm", "/etc/passwd", "/etc/shadow", "/etc/group", "/etc/gshadow", "/etc/passwd-", "/etc/shadow-", "/etc/group-", "/etc/gshadow-", "/etc/master.passwd", "/etc/pwd.db", "/etc/spwd.db"]},
@@ -372,33 +371,6 @@ def _file_signature(path: Path) -> str | None:
     return None
 
 
-def _snapshot(paths: list[str]) -> dict[str, str | None]:
-    snapshot = {}
-    for raw in paths:
-        path = Path(raw)
-        if path.is_dir() and not path.is_symlink():
-            try:
-                for child in path.rglob("*"):
-                    if child.is_symlink() or child.is_file():
-                        snapshot[str(child)] = _file_signature(child)
-            except OSError:
-                continue
-        elif path.is_file() or path.is_symlink():
-            snapshot[raw] = _file_signature(path)
-    return snapshot
-
-
-def _modified_configurations(script: dict[str, Any]) -> list[str]:
-    with STATE_LOCK:
-        state = _load_state()
-    runs = state.get("modified", {}).get(script["script"], [])
-    result = []
-    for raw in runs:
-        if raw not in result:
-            result.append(raw)
-    return result
-
-
 def _files_for_script(script_path: str) -> dict[str, list[str]]:
     task = _task_by_script(script_path)
     logs: list[str] = []
@@ -558,7 +530,7 @@ def _run_update_steps(run_id: str, stderr_path: Path) -> list[str]:
     env["ROOT"] = str(ROOT)
     distro = _distribution()
     if distro in ("ubuntu", "debian", "mint"):
-        steps = 'source "$ROOT/main/logging.sh"; init_logging; source "$ROOT/service_helpers/startup_repair.sh"; startup_repair; apt-get update; backup_package_configuration; apt-get upgrade'
+        steps = 'source "$ROOT/config/logging.sh"; init_logging; source "$ROOT/service_helpers/startup_repair.sh"; startup_repair; apt-get update; backup_package_configuration; DEBIAN_FRONTEND=noninteractive apt-get upgrade -y -qq'
     else:
         raise RuntimeError("The existing distribution detector could not identify a supported system; update action was not run.")
     output_path = ROOT / "log" / "webapp-runs" / f"{run_id}.log"
@@ -685,6 +657,7 @@ def run_script(script: str):
 @app.post("/auto-run")
 def auto_run():
     run_id = f"{int(time.time() * 1000)}-{os.urandom(4).hex()}"
+    RUNS["__auto_run__"] = {"status": "Running", "message": "Running...", "exit_code": None, "run_id": run_id}
     worker = threading.Thread(target=_execute_auto_run, args=(run_id,), daemon=True)
     worker.start()
     return jsonify({"run_id": run_id, "status": "Running", "message": "Auto-run started."}), 202
@@ -700,30 +673,17 @@ def _execute_auto_run(run_id: str) -> None:
         RUNS["__auto_run__"]["output"] = str(output_path.relative_to(ROOT))
     results = []
     with output_path.open("a", encoding="utf-8") as output:
-        print("Starting eligible scripts concurrently:", file=output, flush=True)    
+        print("Starting eligible scripts sequentially:", file=output, flush=True)
         for script in AUTO_RUN_SCRIPTS:
             print(f"===== {script} =====", file=output, flush=True)
-        start_gate = threading.Barrier(len(AUTO_RUN_SCRIPTS)) if AUTO_RUN_SCRIPTS else None
-
-        def run_together(script: str) -> None:
-            if start_gate is not None:
-                start_gate.wait()
-            _execute_script(script, script_run_ids[script])
-
-        with ThreadPoolExecutor(max_workers=max(1, len(AUTO_RUN_SCRIPTS))) as executor:
-            futures = {
-                executor.submit(run_together, script): script
-                for script in AUTO_RUN_SCRIPTS
-            }
-            for future in as_completed(futures):
-                script = futures[future]
-                try:
-                    future.result()
-                except Exception as exc:
-                    _finish_run(script, script_run_ids[script], 1, f"Failed during Auto-run: {exc}", {})
-                result = _status(script)
-                results.append({"script": script, "status": result["status"], "message": result.get("message", "")})
-                print(f"===== {result['status']}: {script}: {result.get('message', '')} =====", file=output, flush=True)
+        for script in AUTO_RUN_SCRIPTS:
+            try:
+                _execute_script(script, script_run_ids[script])
+            except Exception as exc:
+                _finish_run(script, script_run_ids[script], 1, f"Failed during Auto-run: {exc}", {})
+            result = _status(script)
+            results.append({"script": script, "status": result["status"], "message": result.get("message", "")})
+            print(f"===== {result['status']}: {script}: {result.get('message', '')} =====", file=output, flush=True)
     failed = [item for item in results if item["status"] != "Ran"]
     _finish_run("__auto_run__", run_id, 1 if failed else 0, f"Auto-run complete: {len(failed)} failed out of {len(results)} scripts.", {"output": str(output_path.relative_to(ROOT)), "results": results})
 

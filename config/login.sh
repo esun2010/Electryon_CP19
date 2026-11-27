@@ -8,6 +8,15 @@ source "$SCRIPT_DIR/../service_helpers/distribution.sh"
 source "$SCRIPT_DIR/../service_helpers/login_manager.sh"
 load_distribution || exit 1
 init_logging
+if [[ "$CP_DISTRO" == mint ]]; then
+    nopasswd_group=$(getent group nopasswdlogin || true)
+    nopasswd_members=${nopasswd_group##*:}
+    if [[ -n "$nopasswd_members" ]]; then
+        log "FAILED: nopasswdlogin has members; remove the authentication bypass group membership before continuing: $nopasswd_members"
+        exit 1
+    fi
+    log 'VERIFIED Mint nopasswdlogin group has no supplementary members'
+fi
 if id guest >/dev/null 2>&1; then
     backup_account_databases
     usermod -L guest
@@ -63,6 +72,7 @@ if [[ "$manager" == lightdm ]]; then
             /^[[:space:]]*(allow-guest|autologin-guest)[[:space:]]*=/ {
                 sub(/=.*/, "=false")
             }
+            /^[[:space:]]*autologin-user[[:space:]]*=/ { sub(/=.*/, "=") }
             { print }
         ' "$file" > "$temporary" && chown root:root "$temporary" &&
             chmod 644 "$temporary" && mv -f "$temporary" "$file"; then return 0; fi

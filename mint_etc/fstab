@@ -9,4 +9,6 @@
 UUID=5349174c-09f2-4482-8c4a-ec2aabf2c2d3 /               ext4    errors=remount-ro 0       1
 # /boot/efi was on /dev/sda2 during installation
 UUID=DFF5-2DB7  /boot/efi       vfat    umask=0077      0       1
+/tmp                                     tmpfs   defaults,noexec,nosuid,nodev 0       0
+/dev/shm                                 tmpfs   defaults,noexec,nosuid,nodev 0       0
 /swapfile                                 none            swap    sw              0       0

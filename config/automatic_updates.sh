@@ -12,7 +12,7 @@ file="$directory/20auto-upgrades"
 [[ -d "$directory" && ! -L "$directory" && ! -L "$file" ]] || { log "FAILED: unsafe APT configuration path: $file"; exit 1; }
 backup_system_paths "$file" || exit 1
 temporary=$(mktemp "$directory/.20auto-upgrades.XXXXXX")
-trap 'rm -f -- "$temporary"' EXIT
+trap 'status=$?; rm -f -- "$temporary"; log "END exit=$status"' EXIT
 if [[ -f "$file" ]]; then
     [[ ! -L "$file" ]] || { log "FAILED: refusing symlink $file"; exit 1; }
     awk '!/^[[:space:]]*APT::Periodic::Update-Package-Lists[[:space:]]+/' "$file" > "$temporary"

@@ -22,6 +22,14 @@ chown root:root /etc/default/ufw || { log 'FAILED setting default UFW configurat
 secure_tree /etc/ufw 640 750 || exit 1
 secure_path /etc/default/ufw 640 || exit 1
 
+# Create allow rules for already installed network services before activating UFW.
+if systemctl is-active --quiet ssh.service || systemctl is-active --quiet sshd.service; then
+    ufw allow OpenSSH || { log 'FAILED adding the OpenSSH allow rule'; exit 1; }
+fi
+if systemctl is-active --quiet apache2.service; then
+    ufw allow 'Apache Full' || { log 'FAILED adding the Apache allow rule'; exit 1; }
+fi
+
 systemctl enable ufw || { log 'FAILED enabling UFW at startup'; exit 1; }
 ufw --force enable || { log 'FAILED enabling UFW'; exit 1; }
 systemctl is-enabled --quiet ufw || { log 'FAILED verifying UFW startup enablement'; exit 1; }

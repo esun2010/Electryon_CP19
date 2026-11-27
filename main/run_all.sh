@@ -117,7 +117,7 @@ printf 'Selected: %s\n' "${SCRIPTS[@]}"
 if ((${#SCRIPTS[@]} == 0)); then echo 'No eligible scripts selected.'; exit 0; fi
 [[ $(id -u) == 0 ]] || { echo 'Run with sudo: sudo bash main/run_all.sh' >&2; exit 1; }
 cd "$SCRIPT_DIR" || exit 1
-source "$MAIN_DIR/logging.sh"
+source "$SCRIPT_DIR/config/logging.sh"
 init_logging
 # Initial repairs always precede upgrades and selected tasks.
 source "$SCRIPT_DIR/service_helpers/startup_repair.sh"

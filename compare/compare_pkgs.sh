@@ -3,6 +3,7 @@ set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 ROOT_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd -P)"
+mkdir -p -- "$ROOT_DIR/log"
 OUTPUT_FILE="$ROOT_DIR/log/pkgs_log.txt"
 REFERENCE_FILE="$SCRIPT_DIR/pkgs/safe_pkgs.txt"
 INVENTORY_FILE="$SCRIPT_DIR/pkgs/unsafe_pkgs.txt"

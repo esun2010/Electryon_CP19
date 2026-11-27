@@ -28,9 +28,13 @@ configure_other_login_manager() {
             # Debian packages use daemon.conf; Ubuntu uses custom.conf.
             if [[ "$CP_BASE" == debian ]]; then config=/etc/gdm3/daemon.conf
             else config=/etc/gdm3/custom.conf; fi
-            [[ -f "$config" && ! -L "$config" && ! -L /etc/gdm3 ]] || {
-                log "FAILED: expected regular GDM configuration $config"; return 1;
+            [[ ! -L "$config" && ! -L /etc/gdm3 && ( ! -e "$config" || -f "$config" ) ]] || {
+                log "FAILED: unsafe GDM configuration path $config"; return 1;
             }
+            if [[ ! -e "$config" ]]; then
+                install -d -o root -g root -m 755 /etc/gdm3 || return 1
+                install -o root -g root -m 644 /dev/null "$config" || return 1
+            fi
             audit_file_change "$config" set_login_ini "$config" daemon AutomaticLoginEnable false || return 1
             audit_file_change "$config" set_login_ini "$config" daemon TimedLoginEnable false || return 1
             ;;

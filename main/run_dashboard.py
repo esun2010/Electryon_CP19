@@ -5,6 +5,8 @@ import sys
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if os.geteuid() == 0:
+    raise SystemExit("Do not run the Flask dashboard as root. Start it as a regular user and authorize protected actions when prompted.")
 sys.path.insert(0, str(PROJECT_ROOT))
 
 try:

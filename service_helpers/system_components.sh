@@ -5,8 +5,6 @@ source "$REPO_DIR/config/logging.sh"
 source "$REPO_DIR/service_helpers/distribution.sh"
 source "$REPO_DIR/service_helpers/permissions.sh"
 source "$REPO_DIR/service_helpers/path_hardening.sh"
-init_logging
-
 component_config() {
     local file="$1" mode="${2:-644}"
     [[ -f "$file" && ! -L "$file" ]] || {

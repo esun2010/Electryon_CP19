@@ -28,12 +28,19 @@ FILES=(
     /etc/deluser.conf
     /etc/environment
     /etc/fstab
+    /etc/group
     /etc/host.conf
     /etc/hosts
+    /etc/hosts.allow
+    /etc/hosts.deny
     /etc/hostname
     /etc/issue
     /etc/issue.net
     /etc/login.defs
+    /etc/cron.allow
+    /etc/bash.bashrc
+    /etc/shells
+    /etc/sudoers
     /etc/nftables.conf
     /etc/nsswitch.conf
     /etc/pam.conf
@@ -58,6 +65,8 @@ DIRS=(
     /etc/dpkg
     /etc/environment.d
     /etc/grub.d
+    /etc/gdm3
+    /etc/lightdm
     /etc/initramfs-tools
     /etc/ld.so.conf.d
     /etc/modprobe.d
@@ -74,6 +83,9 @@ DIRS=(
     /etc/tmpfiles.d
     /etc/udev
     /etc/sysctl.d
+    /etc/ufw
+    /etc/skel
+    /etc/samba
 )
 
 echo "Collecting configuration from /etc..."

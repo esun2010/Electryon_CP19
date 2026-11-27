@@ -2,6 +2,24 @@
 # Ubuntu/Debian operations. Never execute this helper directly.
 MANAGED_PLATFORM=linux
 
+install_packages() {
+    backup_package_configuration || return 1
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -- "$@"
+}
+
+enable_service() {
+    systemctl enable --now "$1"
+}
+
+require_regular_config() {
+    [[ -f "$1" && ! -L "$1" ]] || { log "FAILED expected regular configuration: $1"; return 1; }
+}
+
+backup_config() {
+    backup_system_paths "$1" || return 1
+    CONFIG_BACKUP="$SYSTEM_BACKUP_DIR/files$1"
+}
+
 installed_server_packages() {
     local listing
     listing=$(dpkg-query -W -f='${Package}\t${db:Status-Status}\n') || return 1
@@ -45,6 +63,10 @@ managed_units() {
 
 disable_managed_unit() {
     local unit="$1"
+    if [[ "${unit##*/}" == ccsclient || "${unit##*/}" == ccsclient.service ]]; then
+        log 'PRESERVED protected scoring service: ccsclient.service'
+        return 0
+    fi
     backup_system_paths /etc/systemd/system || return 1
     if [[ "$unit" == *@.service ]]; then
         systemctl disable "$unit" || return 1

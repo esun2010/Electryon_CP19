@@ -168,6 +168,8 @@ fi
 cd "$SCRIPT_DIR"
 printf 'Starting the dashboard at http://127.0.0.1:%s\n' "$PORT"
 if (( EUID == 0 )); then
-    exec env CYBERPATRIOT_HOST=127.0.0.1 CYBERPATRIOT_PORT="$PORT" "$VENV_PYTHON" "$MAIN_DIR/run_dashboard.py"
+    [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != root ]] || fail 'The dashboard must run as a regular user. Start setup.sh as that user so protected actions can request authorization.'
+    command -v sudo >/dev/null 2>&1 || fail 'sudo is required to hand the dashboard back to the user who started setup.'
+    exec sudo -u "$SUDO_USER" env CYBERPATRIOT_HOST=127.0.0.1 CYBERPATRIOT_PORT="$PORT" "$VENV_PYTHON" "$MAIN_DIR/run_dashboard.py"
 fi
 exec env CYBERPATRIOT_HOST=127.0.0.1 "CYBERPATRIOT_PORT=$PORT" "$VENV_PYTHON" "$MAIN_DIR/run_dashboard.py"

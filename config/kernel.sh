@@ -8,7 +8,8 @@
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../config/logging.sh"
 source "$SCRIPT_DIR/../service_helpers/authorized_accounts.sh"
-SYSCTL_FILE="/etc/sysctl.d/99-hardening.conf"
+SYSCTL_FILE="/etc/sysctl.d/99-zz-hardening.conf"
+SYSCTL_BACKED_UP=0
 
 # Ensure root
 if [[ $EUID -ne 0 ]]; then
@@ -28,7 +29,7 @@ ensure_sysctl_file() {
         log "CREATED directory: /etc/sysctl.d"
     fi
     if [[ ! -f "$SYSCTL_FILE" ]]; then
-        audit_file_change "$SYSCTL_FILE" touch "$SYSCTL_FILE" || { log "FAILED creating $SYSCTL_FILE"; return 1; }
+        touch "$SYSCTL_FILE" || { log "FAILED creating $SYSCTL_FILE"; return 1; }
         log "Created $SYSCTL_FILE"
     fi
 }
@@ -43,8 +44,12 @@ add_sysctl_setting() {
     local key="$1"
     local value="$2"
 
+    if ((SYSCTL_BACKED_UP == 0)); then
+        backup_system_paths "$SYSCTL_FILE" || return 1
+        SYSCTL_BACKED_UP=1
+    fi
     ensure_sysctl_file || return 1
-    audit_file_change "$SYSCTL_FILE" write_sysctl_setting "$key" "$value" || return 1
+    write_sysctl_setting "$key" "$value" || return 1
 
     # A failed runtime change must not be reported as completed hardening.
     local new
@@ -66,7 +71,7 @@ load_admin_allowlist() {
     parse_authorized_accounts "$file" || { log 'FAILED: could not parse authorized_accounts.txt'; return 1; }
     for name in "${!AUTHORIZED_ADMINS[@]}"; do
         # Keep generated sudoers and JavaScript free of injected syntax.
-        [[ "$name" =~ ^[a-zA-Z_][a-zA-Z0-9_-]*[$]?$ ]] || {
+        [[ "$name" =~ ^[a-zA-Z_][a-zA-Z0-9_.-]*[$]?$ ]] || {
             log 'FAILED: invalid administrator username in authorized_accounts.txt'; return 1;
         }
         uid=$(id -u -- "$name") || { log "FAILED: account does not exist: $name"; return 1; }
@@ -89,10 +94,11 @@ write_admin_sudoers() {
 Defaults env_reset
 Defaults use_pty
 Defaults timestamp_timeout=0
+Defaults secure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 root ALL=(ALL:ALL) ALL
 SUDOERS
     for user in "${ADMIN_USERS[@]}"; do
-        printf '%s ALL=(ALL:ALL) NOPASSWD: ALL\n' "$user"
+        printf '%s ALL=(ALL:ALL) ALL\n' "$user"
     done
 }
 
@@ -185,7 +191,7 @@ configure_admin_access() {
         visudo -c || log "CRITICAL: restored sudoers failed validation"
         return 1
     fi
-    log "Configured passwordless sudo and polkit administrators: root ${ADMIN_USERS[*]}"
+    log "Configured sudo and polkit administrators: root ${ADMIN_USERS[*]} (sudo requires authentication)"
     log "Existing sudoers includes are now inactive; polkit reloads rules automatically"
     log "Polkit action rules granting access without administrator authentication remain separate; review local YES rules"
 }
@@ -300,6 +306,15 @@ harden_fstab_entry() {
 
     if grep -qE "^[^#].*\s${path//\//\\/}\s" "$fstab"; then
         audit_file_change "$fstab" write_fstab_entry "$path" "$fstab"
+    elif [[ "$path" == /dev/shm ]]; then
+        add_shm_fstab_entry() {
+            local file="$1" temporary
+            temporary=$(mktemp "${file}.XXXXXX") || return 1
+            cp -p -- "$file" "$temporary" || { rm -f -- "$temporary"; return 1; }
+            printf 'tmpfs /dev/shm tmpfs defaults,noexec,nosuid,nodev 0 0\n' >> "$temporary" || { rm -f -- "$temporary"; return 1; }
+            mv -- "$temporary" "$file"
+        }
+        audit_file_change "$fstab" add_shm_fstab_entry "$fstab"
     else
         log "No explicit $path entry in /etc/fstab; leaving as-is."
     fi

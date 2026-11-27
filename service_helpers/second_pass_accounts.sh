@@ -111,7 +111,11 @@ load_review_candidates() {
         [[ "$name" =~ ^[A-Za-z_][A-Za-z0-9_.-]*\$?$ && "$uid" =~ ^[0-9]+$ && -z "$extra" ]] || {
             log "FAILED invalid review entry in $file"; return 1;
         }
-        [[ "$name" != root && "$uid" != 0 ]] || { log 'FAILED: root/UID-zero entries need manual recovery; automatic cleanup stopped'; return 1; }
+        if [[ "$uid" == 0 ]]; then
+            log "REVIEW: skipped UID-zero account from cleanup: $name"
+            continue
+        fi
+        [[ "$name" != root ]] || { log 'REVIEW: skipped root account from cleanup'; continue; }
         if [[ "$kind" == users && -n "${AUTH_USERS[$name]:-}" ]] || [[ "$kind" == admins && -n "${AUTH_ADMINS[$name]:-}" ]]; then
             log "PRESERVED now-authorized account: $name"; continue
         fi

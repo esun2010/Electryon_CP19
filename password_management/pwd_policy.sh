@@ -144,8 +144,17 @@ for profile in cyberpatriot-faillock-preauth cyberpatriot-faillock-authfail; do
 done
 backup_system_paths /etc/pam.d /var/lib/pam
 pam_backup=$SYSTEM_BACKUP_DIR
-if ! pam-auth-update --enable pwquality cyberpatriot-faillock-preauth cyberpatriot-faillock-authfail ||
-   ! awk -f "$SCRIPT_DIR/check_pam_policy.awk" /etc/pam.d/common-auth /etc/pam.d/common-account /etc/pam.d/common-password; then
+update_error=0
+update_output=$(pam-auth-update --enable pwquality cyberpatriot-faillock-preauth cyberpatriot-faillock-authfail 2>&1) || update_error=$?
+if [[ -n "$update_output" ]]; then log "pam-auth-update: $update_output"; fi
+if ((update_error)) && grep -Eiq '(manual(ly)?|modified|local changes|--force)' <<< "$update_output"; then
+    # The full PAM snapshot above makes a forced rewrite recoverable.
+    if [[ -d "$pam_backup/files/etc/pam.d" ]] && pam-auth-update --force --enable pwquality cyberpatriot-faillock-preauth cyberpatriot-faillock-authfail; then
+        update_error=0
+        log 'RETRIED PAM profile update with --force after preserving the pre-change snapshot'
+    fi
+fi
+if ((update_error)) || ! awk -f "$SCRIPT_DIR/check_pam_policy.awk" /etc/pam.d/common-auth /etc/pam.d/common-account /etc/pam.d/common-password; then
     # A refused or partial update must not leave newly generated login stacks active.
     for file in "$pam_backup/files/etc/pam.d"/common-*; do
         [[ ! -f "$file" ]] || cp -p "$file" "/etc/pam.d/${file##*/}"
@@ -248,7 +257,9 @@ configure_pam_service() {
     local entry
     for entry in 'auth common-auth' 'account common-account' 'password common-password' 'session common-session'; do
         read -r _ stack <<< "$entry"
-        if ! grep -Eq "^[[:space:]]*@include[[:space:]]+$stack([[:space:]]|$)" "$temporary"; then
+        local pattern="^[[:space:]]*@include[[:space:]]+${stack}([[:space:]]|$)"
+        [[ "$stack" != common-session ]] || pattern="^[[:space:]]*@include[[:space:]]+${stack}(-noninteractive)?([[:space:]]|$)"
+        if ! grep -Eq "$pattern" "$temporary"; then
             sed -i "1i\\@include $stack" "$temporary" || { rm -f "$temporary"; return 1; }
         fi
     done
@@ -267,7 +278,7 @@ ensure_noninteractive_session() {
     temporary=$(mktemp "${file}.XXXXXX") || return 1
     if [[ -f "$file" ]]; then cp -p "$file" "$temporary" || { rm -f "$temporary"; return 1; }
     else chmod 644 "$temporary" || { rm -f "$temporary"; return 1; }; fi
-    if ! grep -Eq '^[[:space:]]*@include[[:space:]]+common-session([[:space:]]|$)' "$temporary"; then
+    if ! grep -Eq '^[[:space:]]*@include[[:space:]]+common-session(-noninteractive)?([[:space:]]|$)' "$temporary"; then
         printf '@include common-session\n' >> "$temporary" || { rm -f "$temporary"; return 1; }
     fi
     install -o root -g root -m 644 "$temporary" "$file" || { rm -f "$temporary"; return 1; }

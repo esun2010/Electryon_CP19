@@ -40,20 +40,71 @@ repair_persistent_path() {
     log 'REPAIRED launcher PATH and default login PATH in /etc/environment'
 }
 
+required_apt_sources_available() {
+    local file sources='' base_uri security_uri suite
+    for file in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+        [[ -f "$file" ]] || continue
+        sources+=$(sed '/^[[:space:]]*#/d' "$file")$'\n'
+    done
+    if [[ "$CP_BASE" == debian ]]; then
+        base_uri='deb\.debian\.org/debian|archive\.debian\.org/debian'
+        security_uri='security\.debian\.org/debian-security'
+    else
+        base_uri='archive\.ubuntu\.com/ubuntu|ports\.ubuntu\.com/ubuntu-ports'
+        security_uri='security\.ubuntu\.com/ubuntu|ports\.ubuntu\.com/ubuntu-ports'
+    fi
+    suite="$CP_BASE_CODENAME-updates"
+    grep -Eiq "$base_uri" <<< "$sources" && grep -Fqi "$suite" <<< "$sources" || return 1
+    suite="$CP_BASE_CODENAME-security"
+    grep -Eiq "$security_uri" <<< "$sources" && grep -Fqi "$suite" <<< "$sources" || return 1
+    if [[ "$CP_DISTRO" == mint ]]; then
+        grep -Eiq 'https://packages\.linuxmint\.com' <<< "$sources" &&
+            grep -Fqi "$CP_CODENAME" <<< "$sources" &&
+            grep -Fqi "$CP_BASE_CODENAME-backports" <<< "$sources" || return 1
+    fi
+    ! grep -Eiq '^[[:space:]]*(deb(-src)?[[:space:]]+|URIs:[[:space:]]*)http://' <<< "$sources"
+}
+
+repair_mint_apparmor_profiles() {
+    [[ "$CP_DISTRO" == mint ]] || return 0
+    local name profile disabled saved_target
+    for name in squid rsyslogd; do
+        profile="/etc/apparmor.d/usr.sbin.$name"
+        disabled="/etc/apparmor.d/disable/usr.sbin.$name"
+        [[ -L "$disabled" ]] || continue
+        [[ -f "$profile" && ! -L "$profile" ]] || {
+            log "FAILED: expected AppArmor profile for re-enablement: $profile"; return 1;
+        }
+        command -v apparmor_parser >/dev/null 2>&1 || {
+            log 'FAILED: apparmor_parser is required to re-enable the disabled Mint profiles'; return 1;
+        }
+        saved_target=$(readlink -- "$disabled") || return 1
+        backup_system_paths /etc/apparmor.d/disable "$profile" || return 1
+        rm -- "$disabled" || return 1
+        apparmor_parser -r "$profile" || {
+            ln -s -- "$saved_target" "$disabled" || log "CRITICAL: restore disabled profile link manually: $disabled"
+            log "FAILED loading AppArmor profile: $profile"; return 1;
+        }
+        log "RE-ENABLED AppArmor profile: $profile"
+    done
+}
+
 repair_apt_repositories() {
-    local output work file saved timestamp
+    local output work file saved timestamp sources_valid=1
     load_distribution || return 1
+    required_apt_sources_available || sources_valid=0
     local -a originals=() disabled=()
     command -v apt-get >/dev/null || { log 'FAILED: APT is unavailable'; return 1; }
     output=$(mktemp) || return 1
     if LC_ALL=C apt-get -o APT::Update::Error-Mode=any update > "$output" 2>&1; then
         local targets
         targets=$(apt-get indextargets --format '$(IDENTIFIER)') || { rm -f "$output"; return 1; }
-        if [[ -n "$targets" ]]; then rm -f "$output"; log 'VERIFIED existing APT repositories'; return 0; fi
-        printf 'No active package sources configured\n' > "$output"
+        if [[ -n "$targets" && "$sources_valid" == 1 ]]; then rm -f "$output"; log 'VERIFIED signed APT repositories with release update and security sources'; return 0; fi
+        if [[ "$sources_valid" == 0 ]]; then printf 'Required signed security/update repositories are missing or insecure\n' > "$output"
+        else printf 'No active package sources configured\n' > "$output"; fi
     fi
     # A connection/lock/disk failure is not evidence that sources need replacing.
-    if ! grep -Eq 'No active package sources|Malformed|Conflicting values|does not have a Release file|no longer has a Release file|NO_PUBKEY|EXPKEYSIG|BADSIG|is not signed|Type .* is not known' "$output"; then
+    if ! grep -Eiq 'No active package sources|Required signed security/update repositories|Malformed|Conflicting values|does not have a Release file|no longer has a Release file|release file.*expired|NO_PUBKEY|EXPKEYSIG|BADSIG|is not signed|Type .* is not known' "$output"; then
         cat "$output" >&2; rm -f "$output"
         log 'FAILED APT update: resolve network, clock, lock or storage error; sources preserved'; return 1
     fi
@@ -105,6 +156,7 @@ repair_apt_repositories() {
 
 startup_repair() {
     load_distribution || return 1
+    repair_mint_apparmor_profiles || return 1
     repair_immutable_files || return 1
     repair_persistent_path || return 1
     repair_apt_repositories || return 1

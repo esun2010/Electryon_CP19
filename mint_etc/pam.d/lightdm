@@ -1,6 +1,6 @@
 #%PAM-1.0
 auth    requisite       pam_nologin.so
-auth    sufficient      pam_succeed_if.so user ingroup nopasswdlogin
+# Removed Mint's nopasswdlogin bypass; the group must not bypass authentication.
 @include common-auth
 -auth    optional        pam_gnome_keyring.so
 -auth    optional        pam_kwallet.so

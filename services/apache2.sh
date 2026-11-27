@@ -28,6 +28,6 @@ if ! a2enconf cyberpatriot-security >/dev/null || ! apache2ctl configtest; then
     exit 1
 fi
 secure_service_permissions apache2 || exit 1
-systemctl enable --now apache2 || exit 1
+systemctl enable apache2 && systemctl reload-or-restart apache2 || exit 1
 systemctl is-active --quiet apache2 || { log 'FAILED apache2 did not become active'; exit 1; }
 log 'CONFIGURED Apache disclosure settings and enabled apache2'

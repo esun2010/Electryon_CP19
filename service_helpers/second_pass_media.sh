@@ -19,6 +19,7 @@ media_review() {
     local -a excluded_fs=(-fstype nfs -o -fstype nfs4 -o -fstype cifs -o -fstype fuse.sshfs)
     if ! find -P "$target" \
         \( "${excluded_fs[@]}" -o -path /media -o -path /mnt -o -path /proc -o -path /sys -o -path /dev -o -path /run \
+           -o -path /usr -o -path /lib -o -path /lib64 -o -path /opt -o -path /var/lib -o -path /snap -o -path /boot -o -path /etc \
            -o -path /var/backups -o -path "${CP_BACKUP_ROOT:-/var/backups/cyberpatriot}" -o -path /var/db/cyberpatriot -o -name .zfs \) -prune -o \
         -type f \( -iname '*.mp3' -o -iname '*.flac' -o -iname '*.m4a' -o -iname '*.ogg' \
             -o -iname '*.mov' -o -iname '*.mp4' -o -iname '*.avi' -o -iname '*.mpg' \
@@ -52,7 +53,7 @@ media_cleanup() {
         [[ "$line" == *$'\t'* ]] || return 1
         signature=${line%%$'\t'*}; path=${line#*$'\t'}
         [[ "$signature" =~ ^[0-9]+:[0-9]+:[0-9]+:[0-9]+:[0-9]+$ && "$path" == /* && "$path" != *$'\r'* ]] || return 1
-        case "$path" in /proc/*|/sys/*|/dev/*|/run/*|/var/backups/*|/var/db/cyberpatriot/*) log "FAILED protected media path: $path"; return 1;; esac
+        case "$path" in /proc/*|/sys/*|/dev/*|/run/*|/usr/*|/lib/*|/lib64/*|/opt/*|/var/lib/*|/snap/*|/boot/*|/etc/*|/var/backups/*|/var/db/cyberpatriot/*) log "FAILED protected media path: $path"; return 1;; esac
         [[ "$path" != "${CP_BACKUP_ROOT:-/var/backups/cyberpatriot}/"* ]] || { log 'FAILED media is inside the backup directory'; return 1; }
         case "${path,,}" in *.mp3|*.flac|*.m4a|*.ogg|*.mov|*.mp4|*.avi|*.mpg|*.mpeg|*.flv|*.zip) ;; *) return 1;; esac
         if [[ ! -e "$path" && ! -L "$path" ]]; then log "ALREADY ABSENT: $path"; continue; fi

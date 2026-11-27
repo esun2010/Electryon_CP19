@@ -2,4 +2,4 @@
 
 # Select the default keyserver to retrieve GPG keys
 # KEYSERVER=pgp.mit.edu
-KEYSERVER=subkeys.pgp.net
+KEYSERVER=keyserver.ubuntu.com

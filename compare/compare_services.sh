@@ -3,6 +3,7 @@ set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 ROOT_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd -P)"
+mkdir -p -- "$ROOT_DIR/log"
 OUTPUT_FILE="$ROOT_DIR/log/services_log.txt"
 REFERENCE_FILE="$SCRIPT_DIR/services/safe_services.txt"
 INVENTORY_FILE="$SCRIPT_DIR/services/unsafe_services.txt"
@@ -46,6 +47,22 @@ case "$CP_DISTRO" in
     ubuntu|debian|mint) command -v systemctl >/dev/null 2>&1 || error "systemctl is required on $CP_DISTRO" ;;
     *) error "unsupported distribution: $CP_DISTRO" ;;
 esac
+
+# These scenario services are expected to stay disabled. The scoring client is
+# separately excluded from findings and protected in disable_managed_unit().
+case "$CP_DISTRO" in
+    debian|ubuntu)
+        POLICY_DISABLED=(apache2.service ssh.service sshd.service vsftpd.service cups.service avahi-daemon.service) ;;
+    mint)
+        POLICY_DISABLED=(apache2.service ssh.service sshd.service vsftpd.service cups.service avahi-daemon.service dovecot.service nginx.service squid.service openvpn.service cups-browsed.service bluetooth.service) ;;
+esac
+policy_disabled="${POLICY_DISABLED[*]}"
+POLICY_ENABLED=()
+for unit in "${POLICY_DISABLED[@]}"; do
+    unit_state=$(systemctl is-enabled "$unit" 2>/dev/null) || unit_state=''
+    [[ "$unit_state" == enabled || "$unit_state" == enabled-runtime ]] && POLICY_ENABLED+=("$unit")
+done
+policy_enabled="${POLICY_ENABLED[*]}"
 
 inventory_dir=$(dirname -- "$INVENTORY_FILE")
 output_dir=$(dirname -- "$OUTPUT_FILE")
@@ -140,11 +157,16 @@ chmod 0644 "$inventory_tmp" || error "cannot set readable permissions on current
 mv -f -- "$inventory_tmp" "$INVENTORY_FILE" || error "cannot write current inventory: $INVENTORY_FILE"
 inventory_tmp=''
 
-awk '
+awk -v policy_disabled="$policy_disabled" -v policy_enabled="$policy_enabled" -v reference_mode="$REFERENCE_MODE" '
     FILENAME == ARGV[1] { expected[$1] = $2; next }
     { current[$1] = $2 }
+    BEGIN {
+        count=split(policy_disabled, names, " "); for (i=1; i<=count; i++) policy[names[i]]=1
+        enabled_count=split(policy_enabled, enabled_names, " "); for (i=1; i<=enabled_count; i++) enabled[enabled_names[i]]=1
+    }
     END {
         for (name in current) {
+            if (name == "ccsclient.service" || name in policy) continue
             if (!(name in expected)) { print "[extra] " name; continue }
             actual = current[name]
             if (expected[name] ~ /^(active|inactive)$/) {
@@ -159,6 +181,15 @@ awk '
                 else if (actual == "disabled" && expected[name] == "enabled") print "[disabled] " name
             }
         }
+        for (name in policy) {
+            actual=current[name]
+            if (reference_mode == "runtime") {
+                if (actual == "active") print "[active] " name
+            } else if (actual == "enabled" || actual == "enabled-runtime") {
+                print "[enabled] " name
+            }
+        }
+        for (name in enabled) print "[enabled] " name
         # Reference-only services are omitted because they are unavailable here.
     }
 '  "$work_dir/reference.normalized" "$INVENTORY_FILE" | LC_ALL=C sort > "$output_tmp"
