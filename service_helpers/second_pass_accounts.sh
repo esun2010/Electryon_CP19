@@ -21,6 +21,42 @@ local_account_records() {
     cat /etc/passwd
 }
 
+next_available_account_uid() {
+    local minimum=1000 candidate
+    if [[ -r /etc/login.defs ]]; then
+        candidate=$(awk '$1 == "UID_MIN" && $2 ~ /^[0-9]+$/ { value=$2 } END { if (value != "") print value }' /etc/login.defs)
+        [[ "$candidate" =~ ^[0-9]+$ ]] && minimum=$candidate
+    fi
+    candidate=$minimum
+    while :; do
+        if ! awk -F: -v uid="$candidate" '$3 == uid { found=1 } END { exit !found }' <<< "$ACCOUNT_RECORDS" \
+            && ! getent passwd "$candidate" >/dev/null 2>&1; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+        ((candidate += 1))
+    done
+}
+
+reassign_authorized_uid_zero_users() {
+    local name uid next_uid platform
+    platform=$(uname -s) || return 1
+    ACCOUNT_RECORDS=$(local_account_records) || return 1
+    while IFS=: read -r name _ uid _ _ _ _; do
+        [[ "$name" != root && -n "${AUTH_USERS[$name]:-}" && "$uid" == 0 ]] || continue
+        next_uid=$(next_available_account_uid) || return 1
+        backup_account_databases || return 1
+        case "$platform" in
+            Linux) usermod -u "$next_uid" "$name" || { log "FAILED assigning UID $next_uid to authorized UID-zero account $name"; return 1; } ;;
+            FreeBSD) pw usermod -n "$name" -u "$next_uid" || { log "FAILED assigning UID $next_uid to authorized UID-zero account $name"; return 1; } ;;
+            *) log "FAILED: cannot safely reassign UID-zero accounts on $platform"; return 1 ;;
+        esac
+        [[ $(id -u "$name") == "$next_uid" ]] || { log "FAILED verifying new UID for authorized account $name"; return 1; }
+        log "REASSIGNED authorized UID-zero account: $name now uses UID $next_uid; review files outside its home directory that still have UID 0"
+        ACCOUNT_RECORDS=$(local_account_records) || return 1
+    done <<< "$ACCOUNT_RECORDS"
+}
+
 load_authorized_accounts() {
     parse_authorized_accounts "$SECOND_ROOT/input/authorized_accounts.txt" || return 1
     AUTH_USERS=(); AUTH_ADMINS=()
@@ -34,7 +70,7 @@ load_authorized_accounts() {
     done
     ((real_admin)) || { log 'FAILED: list at least one authorized non-root administrator before generating or applying cleanup'; return 1; }
     AUTH_USERS[root]=1; AUTH_ADMINS[root]=1
-    ACCOUNT_RECORDS=$(local_account_records) || return 1
+    reassign_authorized_uid_zero_users || return 1
     for name in "${!AUTH_USERS[@]}"; do
         awk -F: -v name="$name" '$1==name {found=1} END {exit !found}' <<< "$ACCOUNT_RECORDS" || {
             log "FAILED authorized account does not exist locally: $name"; return 1;
@@ -99,7 +135,7 @@ account_review() {
     done <<< "$ACCOUNT_RECORDS"
     chmod 644 "$tmp_users" "$tmp_admins" "$tmp_uid_zero" || return 1
     mv "$tmp_users" "$users" && mv "$tmp_admins" "$admins" && mv "$tmp_uid_zero" "$uid_zero" || return 1
-    log "AUDIT ONLY: review $users and $admins, then run main/run_all_2.sh; no accounts changed"
+    log "AUDIT complete: review $users and $admins, then run main/run_all_2.sh; authorized non-root UID-zero accounts were reassigned automatically when present"
 }
 
 load_review_candidates() {

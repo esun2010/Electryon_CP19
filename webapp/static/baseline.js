@@ -13,8 +13,13 @@ let selected = null;
 let selectedSame = false;
 let digest = null;
 let editing = false;
+const hideSameStorageKey = 'cyberpatriot-baseline-hide-same';
 let hideSame = false;
 let initialMessage = notice.dataset.initialMessage || '';
+
+try { hideSame = localStorage.getItem(hideSameStorageKey) === 'true'; } catch (_) { /* Keep the default visible if storage is unavailable. */ }
+hideSameButton.textContent = hideSame ? 'Show same' : 'Hide same';
+hideSameButton.setAttribute('aria-pressed', String(hideSame));
 
 function dot(status) {
   const element = document.createElement('i');
@@ -139,6 +144,7 @@ async function openFile(path) {
 document.querySelector('#refresh').addEventListener('click', refresh);
 hideSameButton.addEventListener('click', () => {
   hideSame = !hideSame;
+  try { localStorage.setItem(hideSameStorageKey, String(hideSame)); } catch (_) { /* Current-page toggle still works. */ }
   hideSameButton.textContent = hideSame ? 'Show same' : 'Hide same';
   hideSameButton.setAttribute('aria-pressed', String(hideSame));
   if (hideSame && selectedSame) clearSelection();

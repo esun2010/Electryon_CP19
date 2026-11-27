@@ -267,8 +267,8 @@ def _helper(*args: str) -> dict[str, Any]:
     try:
         BACKUP_ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
         os.chmod(BACKUP_ROOT, 0o700)
-        privilege = _privilege_prefix()
-        if not privilege:
+        privilege = [] if os.geteuid() == 0 else _privilege_prefix()
+        if os.geteuid() != 0 and not privilege:
             return {"error": "Non-interactive sudo or doas is not configured. Run dashboard setup with an administrator; no authentication dialog was opened."}
         command = [*privilege, sys.executable, str(HELPER_PATH), "--backup-root", str(BACKUP_ROOT), "--uid", str(os.getuid()), "--gid", str(os.getgid()), *args]
         result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False)
@@ -526,8 +526,8 @@ def _execute_script_impl(script: str, run_id: str) -> None:
     if not script_path.is_file():
         _finish_run(script, run_id, 127, f"Missing script: {script}", {})
         return
-    privilege = _privilege_prefix()
-    if not privilege:
+    privilege = [] if os.geteuid() == 0 else _privilege_prefix()
+    if os.geteuid() != 0 and not privilege:
         _finish_run(script, run_id, 1, "Non-interactive sudo or doas is not configured. Run dashboard setup with an administrator; no authentication dialog was opened.", {})
         return
     script_args = task.get("args", []) if task and task.get("script") == script else task.get("second", {}).get("args", []) if task else []

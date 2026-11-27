@@ -83,7 +83,7 @@ dates, and other PAM service stacks are retained. Unsupported custom passwd
 stacks stop before active policy changes. Administrator resets use interactive
 `passwd`; passwords are never hardcoded or written to the audit log.
 
-The user audit includes interactive local accounts at every UID and flags UID-zero aliases. Fill in both allowlists before running; authorized administrators also count as authorized users. Non-login service accounts are preserved unless separately flagged for unauthorized administrator access.
+The user audit includes interactive local accounts at every UID and flags UID-zero aliases. Fill in both allowlists before running; authorized administrators also count as authorized users. If an authorized non-root account has UID 0, the audit automatically assigns it the first available UID starting at `UID_MIN` (or 1000 when that setting is unavailable) and backs up the account databases first. Review files outside that account's home directory that still have UID 0. Non-login service accounts are preserved unless separately flagged for unauthorized administrator access.
 
 Both `per` (file permissions) and `pol` (password policy) protect the following
 native paths. Linux-only paths are not created on FreeBSD:
@@ -214,7 +214,7 @@ Run the fixture tests instead of executing hardening scripts on a development wo
 
 ### First-pass review and second-pass cleanup
 
-Populate both sections in `input/authorized_accounts.txt` first. At least one existing non-root administrator is required; administrator entries also count as authorized users. In `main/run_all.sh`, select `usr mp3` to generate the account and media inventories. These two first-pass tasks only report; they do not delete users or media. Other first-launcher tasks retain their existing behavior.
+Populate both sections in `input/authorized_accounts.txt` first. At least one existing non-root administrator is required; administrator entries also count as authorized users. In `main/run_all.sh`, select `usr mp3` to generate the account and media inventories. These first-pass tasks do not delete users or media. The account audit automatically reassigns UID 0 for authorized non-root users, as described above. Other first-launcher tasks retain their existing behavior.
 
 Review `log/unauth_users(2).txt`, `log/unauth_admins(2).txt`, and `log/media_files(2).txt`. Remove or comment out whole candidate lines for accounts/files that must be retained, or correct the allowlists and rerun the audit. The account reports contain usernames and their numeric UIDs; the media report contains an identity signature, a tab, and the absolute path. Do not edit those identity fields.
 
