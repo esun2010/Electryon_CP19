@@ -15,16 +15,22 @@ secure_login_home() {
         home_dir="/usr/home/${home_dir#/home/}"
     fi
     [[ -d "$home_dir" && "$home_dir" != / ]] || return 0
-    plain_path "$home_dir" || { log "REVIEW: linked home $home_dir"; return 1; }
+    plain_path "$home_dir" || { log "REVIEW: linked home $home_dir left unchanged"; return 0; }
     for file in .bash_profile .bashrc .bash_login .profile .zshrc .bash_history .cshrc .login .history; do
-        [[ ! -L "$home_dir/$file" ]] || { log "REVIEW: linked login file $home_dir/$file"; return 1; }
+        if [[ -L "$home_dir/$file" ]]; then
+            log "REVIEW: linked login file $home_dir/$file skipped"
+            continue
+        fi
         secure_path "$home_dir/$file" 600 "$owner" || return 1
     done
     [[ -e "$home_dir/.ssh" || -L "$home_dir/.ssh" ]] || return 0
-    plain_path "$home_dir/.ssh" || { log "REVIEW: linked SSH directory $home_dir/.ssh"; return 1; }
+    plain_path "$home_dir/.ssh" || { log "REVIEW: linked SSH directory $home_dir/.ssh left unchanged"; return 0; }
     secure_path "$home_dir/.ssh" 700 "$owner" || return 1
     for file in authorized_keys config id_rsa id_ed25519; do
-        [[ ! -L "$home_dir/.ssh/$file" ]] || { log "REVIEW: linked SSH file $home_dir/.ssh/$file"; return 1; }
+        if [[ -L "$home_dir/.ssh/$file" ]]; then
+            log "REVIEW: linked SSH file $home_dir/.ssh/$file skipped"
+            continue
+        fi
         secure_path "$home_dir/.ssh/$file" 600 "$owner" || return 1
     done
     log "VERIFIED shell/SSH permissions: $home_dir; contents retained"

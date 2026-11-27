@@ -94,7 +94,7 @@ if [[ "$manager" == lightdm ]]; then
     }
     audit_file_change "$LIGHTDM_CONF" write_lightdm_guest_policy
     log 'Disabled LightDM guest sessions; saved configuration; active desktop retained'
-    log 'Disabled existing local seat-specific guest overrides; review any named-user autologin separately'
+    log 'Disabled existing local seat-specific guest overrides and cleared named-user autologin settings'
 elif [[ -n "$manager" ]]; then
     configure_other_login_manager "$manager"
 else

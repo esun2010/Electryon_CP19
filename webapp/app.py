@@ -52,12 +52,6 @@ TASKS = [
     {"id": "mal", "name": "Malware and Security Scan", "script": "rm_stuff/malware_scan.sh", "logs": ["log/clamav.txt", "log/lynis.txt"]},
 ]
 
-SERVICES = [
-    {"id": "ufw", "name": "UFW Firewall", "script": "services/ufw.sh", "configs": ["/etc/ufw", "/etc/default/ufw"]},
-    {"id": "apache2", "name": "Apache2 Setup", "script": "services/apache2.sh", "configs": ["/etc/apache2"]},
-    {"id": "sshd", "name": "OpenSSH Server Setup", "script": "services/sshd.sh", "configs": ["/etc/ssh"]},
-]
-
 AUTO_RUN_EXCLUDED_SCRIPTS = {
     "rm_stuff/bad_pkg.sh",
     "user_management/user_management.sh",
@@ -75,7 +69,7 @@ EDITABLE_INPUT_FILES = INPUT_FILES + ["input/authorized_accounts.txt"]
 INPUT_EDITOR_DETAILS = {
     "input/authorized_accounts.txt": ("Authorized Accounts", "Use the Authorized Administrators and Authorized Users headings. Put each administrator username on one line followed by an indented password: value line. Passwords are validated as input but existing scripts use only the usernames."),
     "compare/pkgs/safe_pkgs.txt": ("Trusted Package Reference", "Add one package name per line. Keep distribution-specific names; comparison results do not determine whether a package is safe."),
-    "compare/services/safe_services.txt": ("Trusted Service Reference", "Add one service name and expected boot state per line, such as ssh.service enabled. Allowed states are enabled and disabled."),
+    "compare/services/safe_services.txt": ("Trusted Service Reference", "Add one service name and expected boot state per line, such as ssh.service enabled. Allowed states are enabled and disabled. Existing systemctl list-units output is also accepted for runtime comparisons."),
 }
 
 UPDATE_ACTION = {
@@ -157,13 +151,14 @@ def _baseline_tree() -> dict[str, Any]:
                 statuses = sorted({status for node in children for status in node.get("statuses", [])})
                 entries.append({"name": item.name, "path": child, "kind": "dir", "children": children, "statuses": statuses})
             else:
-                if not (vm.exists() or vm.is_symlink()): status = "missing"
-                elif baseline_kind == "link":
-                    status = "same" if vm.is_symlink() and os.readlink(item) == os.readlink(vm) else "modified"
-                elif vm.is_symlink() or not vm.is_file(): status = "modified"
-                else:
-                    try: status = "same" if item.read_bytes() == vm.read_bytes() else "modified"
-                    except OSError: status = "modified"
+                try:
+                    if not (vm.exists() or vm.is_symlink()): status = "missing"
+                    elif baseline_kind == "link":
+                        status = "same" if vm.is_symlink() and os.readlink(item) == os.readlink(vm) else "modified"
+                    elif vm.is_symlink() or not vm.is_file(): status = "modified"
+                    else: status = "same" if item.read_bytes() == vm.read_bytes() else "modified"
+                except OSError:
+                    status = "unreadable"
                 entries.append({"name": item.name, "path": child, "kind": baseline_kind, "statuses": [] if status == "same" else [status]})
         return entries
     return {"distribution": _distribution(), "tree": walk(root)}
@@ -187,10 +182,19 @@ def baseline_file_api():
     if base.is_symlink(): abort(400, "Symbolic links are listed but not opened.")
     elif base.is_file(): baseline_text = base.read_text(encoding="utf-8", errors="replace")
     else: abort(400)
-    if vm.is_symlink(): current_text = ""
-    elif vm.is_file(): current_text = vm.read_text(encoding="utf-8", errors="replace")
-    else: current_text = ""
-    digest = hashlib.sha256(current_text.encode()).hexdigest() if vm.is_file() and not vm.is_symlink() else "missing"
+    unreadable = False
+    try:
+        vm_link = vm.is_symlink()
+        vm_exists = vm_link or vm.exists()
+        vm_file = not vm_link and vm.is_file()
+        current_text = vm.read_text(encoding="utf-8", errors="replace") if vm_file else ""
+    except OSError:
+        vm_link = False
+        vm_exists = True
+        vm_file = False
+        current_text = ""
+        unreadable = True
+    digest = hashlib.sha256(current_text.encode()).hexdigest() if vm_file else ("unreadable" if unreadable else "missing")
     a, b = baseline_text.splitlines(keepends=True), current_text.splitlines(keepends=True)
     rows = []
     for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(a=a, b=b, autojunk=False).get_opcodes():
@@ -201,7 +205,7 @@ def baseline_file_api():
             for k in range(count): rows.append((i1+k+1 if i1+k<i2 else "", a[i1+k] if i1+k<i2 else "", j1+k+1 if j1+k<j2 else "", b[j1+k] if j1+k<j2 else "", "modified"))
         elif tag == "delete": rows.extend((i+1, a[i], "", "", "removed") for i in range(i1, i2))
         else: rows.extend(("", "", j+1, b[j], "added") for j in range(j1, j2))
-    return jsonify({"path": rel, "baseline": baseline_text, "current": current_text, "rows": rows, "missing": not (vm.exists() or vm.is_symlink()), "digest": digest, "link": base.is_symlink()})
+    return jsonify({"path": rel, "baseline": baseline_text, "current": current_text, "rows": rows, "missing": not vm_exists, "unreadable": unreadable, "digest": digest, "link": base.is_symlink()})
 
 
 @app.post("/api/baseline/save")
@@ -418,46 +422,6 @@ def _all_tasks() -> list[dict[str, Any]]:
     return result
 
 
-def _all_services() -> list[dict[str, Any]]:
-    result = []
-    for service in SERVICES:
-        item = dict(service)
-        item["status"] = _status(item["script"])
-        item["files"] = _files_for_script(item["script"])
-        item["log_files"] = item["files"]["logs"]
-        item["config_files"] = item["files"]["configs"]
-        result.append(item)
-    return result
-
-
-def _finding_items(path: Path) -> list[str]:
-    try:
-        if not path.is_file() or path.is_symlink():
-            return []
-        return list(dict.fromkeys(
-            match.group(1) for line in path.read_text(encoding="utf-8").splitlines()
-            if (match := re.fullmatch(r"\[(?:extra|enabled|active|disabled|inactive)\] ([A-Za-z0-9][A-Za-z0-9_.+@:-]*)", line))
-        ))
-    except OSError:
-        return []
-
-
-def _inventory_items(path: Path) -> set[str]:
-    try:
-        if not path.is_file() or path.is_symlink():
-            return set()
-        return {line.split()[0] for line in path.read_text(encoding="utf-8").splitlines() if line.split()}
-    except OSError:
-        return set()
-
-
-def _comparison_actions() -> dict[str, list[str]]:
-    return {
-        "packages": _finding_items(ROOT / "log" / "pkgs_log.txt"),
-        "services": _finding_items(ROOT / "log" / "services_log.txt"),
-    }
-
-
 def _task_by_script(script: str) -> dict[str, Any] | None:
     for task in TASKS:
         if task["script"] == script or task.get("second", {}).get("script") == script:
@@ -465,16 +429,9 @@ def _task_by_script(script: str) -> dict[str, Any] | None:
     return None
 
 
-def _service_by_script(script: str) -> dict[str, Any] | None:
-    return next((service for service in SERVICES if service["script"] == script), None)
-
-
 def _config_candidates(script: str, task: dict[str, Any] | None) -> list[str]:
     if not task:
-        service = _service_by_script(script)
-        if not service:
-            return []
-        candidates = list(service.get("configs", []))
+        return []
     elif task.get("second", {}).get("script") == script:
         candidates = list(task["second"].get("configs", []))
     else:
@@ -490,17 +447,32 @@ def _config_candidates(script: str, task: dict[str, Any] | None) -> list[str]:
             if user.pw_uid != 0 and not user.pw_shell.endswith(("/bash", "/zsh", "/sh", "/dash", "/ksh", "/fish", "/csh", "/tcsh")):
                 continue
             home = Path(user.pw_dir)
-            if not home.is_dir() or home.is_symlink():
+            if user.pw_uid == 0:
+                # The dashboard runs unprivileged. Let the privileged backup
+                # helper inspect root's known login files instead of stat'ing
+                # /root here (which raises PermissionError on normal systems).
+                candidates.extend(str(home / name) for name in login_files)
+                continue
+            try:
+                if not home.is_dir() or home.is_symlink():
+                    continue
+            except OSError:
                 continue
             for name in login_files:
                 path = home / name
-                if path.exists() and not path.is_symlink(): candidates.append(str(path))
-            ssh = home / ".ssh"
-            if ssh.is_dir() and not ssh.is_symlink():
-                candidates.append(str(ssh))
-                for name in ("authorized_keys", "config", "id_rsa", "id_ed25519"):
-                    path = ssh / name
+                try:
                     if path.exists() and not path.is_symlink(): candidates.append(str(path))
+                except OSError:
+                    continue
+            ssh = home / ".ssh"
+            try:
+                if ssh.is_dir() and not ssh.is_symlink():
+                    candidates.append(str(ssh))
+                    for name in ("authorized_keys", "config", "id_rsa", "id_ed25519"):
+                        path = ssh / name
+                        if path.exists() and not path.is_symlink(): candidates.append(str(path))
+            except OSError:
+                continue
         for pattern in ("/usr/lib/*-linux-gnu/security", "/lib/*-linux-gnu/security"):
             candidates.extend(glob.glob(pattern))
     # Directory snapshots cover their descendants, so avoid duplicating those
@@ -562,7 +534,6 @@ def _execute_script(script: str, run_id: str) -> None:
 
 def _execute_script_impl(script: str, run_id: str) -> None:
     task = _task_by_script(script)
-    service = _service_by_script(script)
     config_candidates = _config_candidates(script, task)
     script_path = ROOT / script
     if not script_path.is_file():
@@ -572,7 +543,7 @@ def _execute_script_impl(script: str, run_id: str) -> None:
     if not privilege:
         _finish_run(script, run_id, 1, "Configure sudo or doas, or use a graphical Linux session with pkexec available; the Flask server stays unprivileged.", {})
         return
-    script_args = task.get("args", []) if task and task.get("script") == script else task.get("second", {}).get("args", []) if task else service.get("args", []) if service else []
+    script_args = task.get("args", []) if task and task.get("script") == script else task.get("second", {}).get("args", []) if task else []
     command = [*privilege, "bash", str(script_path), *(str(ROOT / value) if not Path(value).is_absolute() else value for value in script_args)]
     output_path = ROOT / "log" / "webapp-runs" / f"{run_id}.log"
     stderr_path = output_path.with_name(f"{run_id}-stderr.tmp")
@@ -634,15 +605,14 @@ def dashboard():
         selected_distribution = next((line.strip() for line in distribution_file.read_text(encoding="utf-8").splitlines() if line.strip() and not line.lstrip().startswith("#")), "auto")
     except OSError:
         pass
-    return render_template("dashboard.html", tasks=_all_tasks(), services=_all_services(), inputs=INPUT_FILES, update=UPDATE_ACTION, update_status=update_status, update_files=update_files, aggregate=aggregate, selected_distribution=selected_distribution, update_review=url_for("review_run", backup_id=update_status["backup_id"]) if update_status.get("backup_id") else None, comparison_actions=_comparison_actions())
+    return render_template("dashboard.html", tasks=_all_tasks(), inputs=INPUT_FILES, update=UPDATE_ACTION, update_status=update_status, update_files=update_files, aggregate=aggregate, selected_distribution=selected_distribution, update_review=url_for("review_run", backup_id=update_status["backup_id"]) if update_status.get("backup_id") else None)
 
 
 @app.post("/run/<path:script>")
 def run_script(script: str):
     if script != "updates":
         task = _task_by_script(script)
-        service = _service_by_script(script)
-        if task is None and service is None:
+        if task is None:
             abort(404)
     else:
         script = "__updates__"

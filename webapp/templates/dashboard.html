@@ -13,9 +13,9 @@
   </section>
 
   <section class="panel auto-run-panel" aria-labelledby="auto-run-title">
-    <div class="section-heading"><div><h2 id="auto-run-title">Auto-run</h2></div><p>Runs eligible scripts concurrently. User Management, Media Inventory, Bad Packages, Malware Scan, cleanup passes, and Services are excluded.</p></div>
+    <div class="section-heading"><div><h2 id="auto-run-title">Auto-run</h2></div><p>Runs eligible scripts sequentially. User Management, Media Inventory, Bad Packages, Malware Scan, and cleanup passes are excluded.</p></div>
     <div class="script-row" data-auto-run data-status-url="{{ url_for('status', script='auto-run') }}">
-      <div class="script-label"><strong>Run all eligible scripts</strong><span>Runs eight scripts at the same time. Each task keeps its own status and logs.</span></div>
+      <div class="script-label"><strong>Run all eligible scripts</strong><span>Runs each eligible task in order and keeps its own status and logs.</span></div>
       <div class="run-controls"><span class="status-message" data-status-message>Ready</span><button class="button primary" data-auto-run-url="{{ url_for('auto_run') }}">Run all</button></div>
       <div class="file-actions" data-files-container></div>
       <div class="file-actions" data-review-container></div>
@@ -53,22 +53,6 @@
     </div>
   </section>
   {% endfor %}
-
-  <section class="panel services-panel" aria-labelledby="services-title">
-    <div class="section-heading"><div><span class="section-number">{{ tasks|length + 3 }}</span><h2 id="services-title">Services</h2></div><p>Choose a service configuration to run. Services are excluded from Auto-run.</p></div>
-    <label for="service-select">Service</label>
-    <select id="service-select" data-service-select>
-      {% for service in services %}<option value="{{ service.script }}">{{ service.name }}</option>{% endfor %}
-    </select>
-    {% for service in services %}
-    <div class="script-row service-row" data-service-script="{{ service.script }}" data-status-url="{{ url_for('status', script=service.script) }}">
-      <div class="script-label"><strong>{{ service.name }}</strong><span>{{ service.script }}</span></div>
-      <div class="run-controls"><span class="status-message" data-status-message>{{ service.status.message or service.status.status }}</span><button class="run-button {{ service.status.status|lower }}" data-run-url="{{ url_for('run_script', script=service.script) }}">Run service</button></div>
-      <div class="file-actions" data-files-container>{% for file in service.files.logs %}<a class="button file-button" href="{{ url_for('view_file', path=file) }}">Log: {{ file }}</a>{% endfor %}{% for file in service.files.configs %}<a class="button file-button" href="{{ url_for('view_file', path=file) }}">Config: {{ file }}</a>{% endfor %}</div>
-      <div class="file-actions" data-review-container></div>
-    </div>
-    {% endfor %}
-  </section>
 
   <section class="panel update-panel" aria-labelledby="updates-title">
     <div class="section-heading"><div><h2 id="updates-title">Updates and APT Reset</h2></div><p>{{ update.description }}</p></div>

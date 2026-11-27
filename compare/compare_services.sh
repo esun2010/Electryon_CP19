@@ -49,7 +49,7 @@ case "$CP_DISTRO" in
 esac
 
 # These scenario services are expected to stay disabled. The scoring client is
-# separately excluded from findings and protected in disable_managed_unit().
+# excluded from findings so comparison never flags it for a service change.
 case "$CP_DISTRO" in
     debian|ubuntu)
         POLICY_DISABLED=(apache2.service ssh.service sshd.service vsftpd.service cups.service avahi-daemon.service) ;;
@@ -93,21 +93,25 @@ line_number=0
 while IFS= read -r line || [[ -n "$line" ]]; do
     ((line_number += 1))
     line=${line%%#*}
+    line="${line#"${line%%[![:space:]]*}"}"
     # systemctl may prefix failed units with a bullet marker.
     line=${line#●}
+    line="${line#"${line%%[![:space:]]*}"}"
     read -r name second third _ <<< "$line"
     [[ -z "${name:-}" ]] && continue
     [[ "${name^^}" == UNIT ]] && continue
 
-    if [[ ( "${second:-}" == loaded || "${second:-}" == not-found ) && -n "${third:-}" ]]; then
-        mode=runtime
-        state=${third,,}
-        [[ "$state" == active ]] && state=active || state=inactive
-    else
+    case "${third:-}" in
+        active|reloading|inactive|failed|activating|deactivating|maintenance|refreshing)
+            mode=runtime
+            state=${third,,}
+            [[ "$state" == active ]] && state=active || state=inactive ;;
+        *)
         mode=boot
         state=${second,,}
         [[ "$state" == enabled || "$state" == disabled ]] || error "unrecognized reference line $line_number; expected 'service enabled|disabled' or systemctl list-units output"
-    fi
+            ;;
+    esac
 
     if [[ -n "$REFERENCE_MODE" && "$REFERENCE_MODE" != "$mode" ]]; then
         error "trusted reference mixes boot-state and systemctl list-units formats"
@@ -132,7 +136,11 @@ case "$CP_DISTRO" in
     ubuntu|debian|mint)
         if [[ "$REFERENCE_MODE" == runtime ]]; then
             systemctl list-units --type=service --all --no-legend --no-pager > "$raw_inventory" || error "systemctl could not collect service runtime states"
-            while read -r unit load_state active_state _; do
+            while IFS= read -r row; do
+                row="${row#"${row%%[![:space:]]*}"}"
+                row=${row#●}
+                row="${row#"${row%%[![:space:]]*}"}"
+                read -r unit load_state active_state _ <<< "$row"
                 unit=${unit#●}
                 [[ "$unit" == *.service && -n "${active_state:-}" ]] || continue
                 normalized=$(normalize_name "$unit") || continue

@@ -9,7 +9,13 @@ REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || {
     exit 1
 }
 
-DEST="$REPO_ROOT/debian_etc"
+source "$REPO_ROOT/service_helpers/distribution.sh"
+load_distribution || {
+    echo "ERROR: Select the installed Debian, Ubuntu, or Mint distribution before collecting /etc."
+    exit 1
+}
+
+DEST="$REPO_ROOT/${CP_DISTRO}_etc"
 MANIFEST="$DEST/collection_manifest.txt"
 
 mkdir -p "$DEST"

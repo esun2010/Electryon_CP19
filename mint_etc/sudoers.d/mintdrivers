@@ -1,3 +1,1 @@
-# Allow any user to remove the live media from the APT sources.
-
-ALL ALL = /usr/bin/mintdrivers-remove-live-media
+# Disabled in the trusted baseline: do not grant root commands to ALL users.

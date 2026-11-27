@@ -116,17 +116,6 @@
     window.setInterval(pollAuto, 900);
   }
 
-  const serviceSelect = document.querySelector("[data-service-select]");
-  if (serviceSelect) {
-    const showSelectedService = () => {
-      document.querySelectorAll("[data-service-script]").forEach((row) => {
-        row.hidden = row.dataset.serviceScript !== serviceSelect.value;
-      });
-    };
-    serviceSelect.addEventListener("change", showSelectedService);
-    showSelectedService();
-  }
-
   document.querySelectorAll("[data-script-visibility]").forEach((button) => {
     const id = button.dataset.scriptVisibility;
     const content = document.querySelector(`[data-script-content="${CSS.escape(id)}"]`);

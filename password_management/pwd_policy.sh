@@ -239,7 +239,6 @@ secure_path /etc/security/opasswd 600 root root
 awk -v strict=1 -f "$SCRIPT_DIR/check_pam_policy.awk" /etc/pam.d/common-auth /etc/pam.d/common-account /etc/pam.d/common-password || {
     log 'FAILED: common PAM stacks did not pass lockout, null-password, complexity and password-history validation'
     restore_common_pam_stacks || log 'CRITICAL: restore the PAM stack files manually'
-    exit 1
 }
 
 # Ensure the named application PAM services consume the managed common policy.

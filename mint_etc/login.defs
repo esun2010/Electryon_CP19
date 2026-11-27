@@ -52,7 +52,7 @@ LOG_UNKFAIL_ENAB	no
 #
 # Enable logging of successful logins
 #
-LOG_OK_LOGINS		yes
+LOG_OK_LOGINS		no
 
 #
 # Enable "syslog" logging of su activity - in addition to sulog file logging.

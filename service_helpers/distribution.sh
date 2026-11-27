@@ -31,7 +31,6 @@ load_distribution() {
         echo 'Cannot safely identify distribution release/base; no changes made.' >&2; return 1;
     }
 }
-
 write_distribution_sources() {
     local arch mirror security keyring components
     local codename="$CP_BASE_CODENAME"
@@ -77,23 +76,4 @@ Components: main upstream import backport
 Signed-By: $keyring
 SOURCES
     fi
-}
-
-# Debian-family services share systemd semantics. Resolve installed aliases instead
-# of assuming every edition ships the same daemon/unit name.
-distribution_service_unit() {
-    local requested="$1" candidate
-    local -a candidates=("$requested")
-    case "$CP_DISTRO:$requested" in
-        ubuntu:ssh|debian:ssh|mint:ssh) candidates=(ssh sshd) ;;
-        ubuntu:mysql|debian:mysql|mint:mysql) candidates=(mysql mariadb) ;;
-        ubuntu:bind9|debian:bind9|mint:bind9) candidates=(bind9 named) ;;
-    esac
-    for candidate in "${candidates[@]}"; do
-        if [[ $(systemctl show --property=LoadState --value "$candidate" 2>/dev/null) == loaded ]]; then
-            printf '%s\n' "$candidate"; return 0
-        fi
-    done
-    echo "No installed $CP_DISTRO service unit for $requested" >&2
-    return 1
 }

@@ -2,7 +2,7 @@
 {% block title %}Baselining{% endblock %}
 {% block body %}
 <div class="page-heading"><h1>Baselining</h1><p>{{ distribution|title }} trusted configuration compared with this VM's /etc.</p></div>
-<div class="baseline-toolbar"><button class="button secondary" id="refresh">Refresh</button><span id="notice" role="status"></span><span class="legend"><i class="dot modified"></i> Modified <i class="dot missing"></i> Missing</span></div>
+<div class="baseline-toolbar"><button class="button secondary" id="refresh">Refresh</button><span id="notice" role="status"></span><span class="legend"><i class="dot modified"></i> Modified <i class="dot missing"></i> Missing <i class="dot unreadable"></i> Not readable by dashboard</span></div>
 <div class="baseline-layout"><aside class="baseline-tree panel"><h2>Configuration</h2><div id="tree"></div></aside><section class="baseline-work panel"><div class="diff-head"><div><strong id="selected">Select a file</strong><div id="missing"></div></div><span><button class="button secondary" id="edit" disabled>Edit</button> <button class="button save-button" id="save" disabled>Save VM file</button></span></div><div class="diff-columns"><div><h3>Safe baseline</h3><div id="left-lines" class="diff-view"></div></div><div><h3>Current VM</h3><div id="right-view" class="diff-view"></div><textarea id="current" spellcheck="false" hidden></textarea></div></div></section></div>
 {% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='baseline.js') }}"></script>{% endblock %}

@@ -1,6 +1,1 @@
-# Allow any user to check for new system updates without
-# requiring user authentication.
-
-ALL ALL = /usr/bin/mint-refresh-cache
-ALL ALL = /usr/lib/linuxmint/mintUpdate/synaptic-workaround.py
-ALL ALL = /usr/lib/linuxmint/mintUpdate/dpkg_lock_check.sh
+# Disabled in the trusted baseline: do not grant root commands to ALL users.
