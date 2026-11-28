@@ -1,0 +1,2 @@
+# One approved absolute path<TAB>expected permission mode (octal).
+# Add reviewed system SUID files here after inspecting the target machine.

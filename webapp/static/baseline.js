@@ -1,4 +1,9 @@
 const tree = document.querySelector('#tree');
+const baselinePage = document.querySelector('#baseline-page');
+const area = baselinePage.dataset.area;
+const vmRoot = baselinePage.dataset.vmRoot;
+const areaQuery = `area=${encodeURIComponent(area)}`;
+const vmPath = (path) => vmRoot === '/' ? `/${path}` : `${vmRoot}/${path}`;
 const left = document.querySelector('#left-lines');
 const right = document.querySelector('#right-view');
 const editor = document.querySelector('#current');
@@ -17,9 +22,9 @@ let selectedSame = false;
 let selectedExtra = false;
 let digest = null;
 let editing = false;
-const hideSameStorageKey = 'cyberpatriot-baseline-hide-same';
-const showExtrasStorageKey = 'cyberpatriot-baseline-show-extras';
-const hiddenPathsStorageKey = 'cyberpatriot-baseline-hidden-paths';
+const hideSameStorageKey = `cyberpatriot-baseline-${area}-hide-same`;
+const showExtrasStorageKey = `cyberpatriot-baseline-${area}-show-extras`;
+const hiddenPathsStorageKey = `cyberpatriot-baseline-${area}-hidden-paths`;
 let hideSame = false;
 let showExtras = true;
 let manuallyHiddenPaths = new Set();
@@ -36,8 +41,10 @@ try {
 } catch (_) { /* Keep the current page usable if storage is unavailable. */ }
 hideSameButton.textContent = hideSame ? 'Show same' : 'Hide same';
 hideSameButton.setAttribute('aria-pressed', String(hideSame));
-showExtrasButton.textContent = showExtras ? 'Hide extra files' : 'Show extra files';
-showExtrasButton.setAttribute('aria-pressed', String(showExtras));
+if (showExtrasButton) {
+  showExtrasButton.textContent = showExtras ? 'Hide extra files' : 'Show extra files';
+  showExtrasButton.setAttribute('aria-pressed', String(showExtras));
+}
 
 function updateReshowButton() {
   const count = manuallyHiddenPaths.size;
@@ -62,7 +69,7 @@ function makeHideButton(path, kind) {
   button.type = 'button';
   button.className = 'tree-hide-button';
   button.textContent = 'Hide';
-  button.setAttribute('aria-label', `Hide ${kind} /etc/${path}`);
+  button.setAttribute('aria-label', `Hide ${kind} ${vmPath(path)}`);
   button.addEventListener('click', () => {
     for (const hiddenPath of [...manuallyHiddenPaths]) {
       if (hiddenPath.startsWith(`${path}/`)) manuallyHiddenPaths.delete(hiddenPath);
@@ -126,7 +133,7 @@ function addTree(nodes, parent) {
 
 async function refresh() {
   try {
-    const response = await fetch(`/api/baseline?show_extras=${showExtras}`);
+    const response = await fetch(`/api/baseline?${areaQuery}&show_extras=${showExtras}`);
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Could not compare baseline');
     tree.replaceChildren();
@@ -182,7 +189,7 @@ function clearSelection() {
 
 async function openFile(path) {
   try {
-    const response = await fetch(`/api/baseline/file?path=${encodeURIComponent(path)}`);
+    const response = await fetch(`/api/baseline/file?${areaQuery}&path=${encodeURIComponent(path)}`);
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Cannot open file');
     selected = path;
@@ -191,17 +198,17 @@ async function openFile(path) {
     digest = data.digest;
     editing = false;
     baselinePaneTitle.textContent = 'Safe baseline';
-    document.querySelector('#selected').textContent = `/etc/${path}`;
+    document.querySelector('#selected').textContent = vmPath(path);
     document.querySelector('#missing').textContent = data.unreadable
       ? 'Current file cannot be read by the dashboard account.'
-      : (data.missing ? 'Missing in VM — saving creates this file' : '');
+      : (data.missing ? 'Missing in VM — saving creates this file' : (data.binary ? 'Binary file; use Meld to compare. Binary editing is disabled.' : ''));
     renderRows(data.rows);
     editor.value = data.current;
     editor.hidden = true;
     right.hidden = false;
-    edit.disabled = data.link || data.unreadable;
+    edit.disabled = data.link || data.unreadable || data.binary;
     edit.textContent = 'Edit';
-    save.disabled = data.link || data.unreadable;
+    save.disabled = data.link || data.unreadable || data.binary;
     meld.disabled = data.link || data.unreadable || data.missing;
     meldPath.value = path;
   } catch (error) {
@@ -234,7 +241,7 @@ function renderExtraContent(content) {
 
 async function openExtraFile(path) {
   try {
-    const response = await fetch(`/api/baseline/extra-file?path=${encodeURIComponent(path)}`);
+    const response = await fetch(`/api/baseline/extra-file?${areaQuery}&path=${encodeURIComponent(path)}`);
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Cannot open extra file');
     selected = path;
@@ -243,7 +250,7 @@ async function openExtraFile(path) {
     digest = data.digest;
     editing = false;
     baselinePaneTitle.textContent = 'Not in baseline';
-    document.querySelector('#selected').textContent = `/etc/${path}`;
+    document.querySelector('#selected').textContent = vmPath(path);
     document.querySelector('#missing').textContent = data.unreadable
       ? 'This extra file cannot be read by the dashboard account.'
       : 'Extra file in the VM; no trusted baseline copy exists.';
@@ -269,7 +276,7 @@ hideSameButton.addEventListener('click', () => {
   if (hideSame && selectedSame) clearSelection();
   refresh();
 });
-showExtrasButton.addEventListener('click', () => {
+showExtrasButton?.addEventListener('click', () => {
   showExtras = !showExtras;
   try { localStorage.setItem(showExtrasStorageKey, String(showExtras)); } catch (_) { /* Current-page toggle still works. */ }
   showExtrasButton.textContent = showExtras ? 'Hide extra files' : 'Show extra files';
@@ -293,7 +300,7 @@ save.addEventListener('click', async () => {
   const response = await fetch('/api/baseline/save', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({path: selected, content: editor.value, digest}),
+    body: JSON.stringify({area, path: selected, content: editor.value, digest}),
   });
   const data = await response.json();
   notice.textContent = response.ok ? 'Saved.' : (data.error || 'Save failed');

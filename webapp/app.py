@@ -46,6 +46,12 @@ TASKS = [
     {"id": "log", "name": "Guest Login", "script": "config/login.sh", "configs": ["/etc/lightdm", "/etc/gdm3", "/etc/sddm.conf", "/etc/passwd", "/etc/shadow", "/etc/group", "/etc/gshadow", "/etc/passwd-", "/etc/shadow-", "/etc/group-", "/etc/gshadow-"]},
     {"id": "per", "name": "File Permissions", "script": "config/file_permissions.sh", "configs": ["/etc", "/usr/local/etc", "/usr/lib/systemd/system", "/usr/share/ca-certificates", "/etc/pki", "/usr/local/share/ca-certificates", "/lib/security", "/lib64/security", "/usr/lib/security", "/usr/lib64/security", "/boot/grub/grub.cfg", "/boot/grub2/grub.cfg", "/boot/efi/EFI/ubuntu/grub.cfg", "/boot/efi/EFI/centos/grub.cfg", "/boot/efi/EFI/redhat/grub.cfg", "/boot/loader/entries", "/etc/rc.d"]},
     {"id": "cpkg", "name": "Package Comparison", "script": "compare/compare_pkgs.sh", "logs": ["log/pkgs_log.txt"]},
+    {"id": "cperm", "name": "Compare Permissions", "scripts": [
+        {"name": "World-Writable Files and Directories", "script": "compare/compare_world_writable.sh", "logs": ["compare/permissions/unsafe_world_writable.txt", "log/world_writable_log.txt"], "configs": ["compare/permissions/safe_world_writable.txt"]},
+        {"name": "SUID Files", "script": "compare/compare_suid.sh", "logs": ["compare/permissions/unsafe_suid.txt", "log/suid_log.txt"], "configs": ["compare/permissions/safe_suid.txt"]},
+        {"name": "SGID Files and Directories", "script": "compare/compare_sgid.sh", "logs": ["compare/permissions/unsafe_sgid.txt", "log/sgid_log.txt"], "configs": ["compare/permissions/safe_sgid.txt"]},
+        {"name": "Non-Root Ownership", "script": "compare/compare_ownership.sh", "logs": ["compare/permissions/unsafe_ownership.txt", "log/ownership_log.txt"], "configs": ["compare/permissions/safe_ownership.txt"]},
+    ]},
     {"id": "csvc", "name": "Service Comparison", "script": "compare/compare_services.sh", "logs": ["log/services_log.txt"]},
 ]
 
@@ -53,12 +59,16 @@ AUTO_RUN_EXCLUDED_SCRIPTS = {
     "user_management/user_management.sh",
     "rm_stuff/rm_mp3+.sh",
 }
-AUTO_RUN_SCRIPTS = [task["script"] for task in TASKS if task["script"] not in AUTO_RUN_EXCLUDED_SCRIPTS]
+AUTO_RUN_SCRIPTS = [script for task in TASKS for script in ([task["script"]] if task.get("script") else [entry["script"] for entry in task.get("scripts", [])]) if script not in AUTO_RUN_EXCLUDED_SCRIPTS]
 
 INPUT_FILES = [
     "input/distribution.txt",
     "compare/pkgs/safe_pkgs.txt",
     "compare/services/safe_services.txt",
+    "compare/permissions/safe_world_writable.txt",
+    "compare/permissions/safe_suid.txt",
+    "compare/permissions/safe_sgid.txt",
+    "compare/permissions/safe_ownership.txt",
 ]
 EDITABLE_INPUT_FILES = INPUT_FILES + ["input/authorized_accounts.txt"]
 INPUT_EDITOR_DETAILS = {
@@ -94,12 +104,22 @@ def _distribution() -> str:
         return "unsupported"
 
 
-BASELINE_DIRS = {"debian": "debian_etc", "ubuntu": "ubuntu_etc", "mint": "mint_etc"}
+BASELINE_DIRS = {
+    "etc": {"debian": "debian_etc", "ubuntu": "ubuntu_etc", "mint": "mint_etc"},
+    "bin": {"debian": "debian_bin", "mint": "mint_bin"},
+}
 
 
-def _baseline_root() -> Path:
+def _baseline_area(area: str | None) -> str:
+    if area not in BASELINE_DIRS:
+        abort(404)
+    return area
+
+
+def _baseline_root(area: str = "etc") -> Path:
+    area = _baseline_area(area)
     distro = _distribution()
-    folder = BASELINE_DIRS.get(distro)
+    folder = BASELINE_DIRS[area].get(distro)
     if not folder:
         abort(400, "Select a supported distribution first.")
     path = ROOT / folder
@@ -108,27 +128,33 @@ def _baseline_root() -> Path:
     return path
 
 
-def _baseline_path(rel: str) -> Path:
+def _baseline_vm_root(area: str) -> Path:
+    return Path("/etc") if area == "etc" else Path("/")
+
+
+def _baseline_path(rel: str, area: str = "etc") -> Path:
     if not rel or "\\" in rel:
         abort(400)
     parts = Path(rel).parts
     if any(part in (".", "..") for part in parts) or rel.startswith("/"):
         abort(400)
-    base = _baseline_root()
+    base = _baseline_root(area)
     path = base.joinpath(*parts)
     if not path.resolve(strict=False).is_relative_to(base.resolve()):
         abort(400)
     return path
 
 
-def _baseline_extra_file_path(rel: str) -> Path:
+def _baseline_extra_file_path(rel: str, area: str = "etc") -> Path:
     if not rel or "\\" in rel or rel.startswith("/"):
         abort(400)
     parts = Path(rel).parts
     if len(parts) < 2 or any(part in ("", ".", "..") for part in parts):
         abort(400)
 
-    base = _baseline_root()
+    if area != "etc":
+        abort(404)
+    base = _baseline_root(area)
     baseline_parent = base
     vm_parent = Path("/etc")
     for part in parts[:-1]:
@@ -150,8 +176,10 @@ def _baseline_extra_file_path(rel: str) -> Path:
     return vm_file
 
 
-def _baseline_tree(show_extras: bool = True) -> dict[str, Any]:
-    root = _baseline_root()
+def _baseline_tree(show_extras: bool = True, area: str = "etc") -> dict[str, Any]:
+    area = _baseline_area(area)
+    root = _baseline_root(area)
+    vm_root = _baseline_vm_root(area)
     def walk(directory: Path, rel: str = "") -> list[dict[str, Any]]:
         entries = []
         baseline_items = list(directory.iterdir())
@@ -164,7 +192,7 @@ def _baseline_tree(show_extras: bool = True) -> dict[str, Any]:
                 baseline_kind = "dir"
             else:
                 baseline_kind = "file"
-            vm = Path("/etc") / child
+            vm = vm_root / child
             if baseline_kind == "dir":
                 children = walk(item, child)
                 statuses = sorted({status for node in children for status in node.get("statuses", []) if status != "extra"})
@@ -180,7 +208,7 @@ def _baseline_tree(show_extras: bool = True) -> dict[str, Any]:
                     status = "unreadable"
                 entries.append({"name": item.name, "path": child, "kind": baseline_kind, "statuses": [] if status == "same" else [status]})
         if show_extras and rel:
-            vm_directory = Path("/etc") / rel
+            vm_directory = vm_root / rel
             try:
                 if not vm_directory.is_symlink() and vm_directory.is_dir():
                     for item in vm_directory.iterdir():
@@ -195,24 +223,36 @@ def _baseline_tree(show_extras: bool = True) -> dict[str, Any]:
                 pass
         entries.sort(key=lambda node: (node["kind"] != "dir", node["name"].casefold()))
         return entries
-    return {"distribution": _distribution(), "tree": walk(root)}
+    return {"distribution": _distribution(), "area": area, "tree": walk(root)}
 
 
 @app.get("/baselining")
 def baselining():
-    return render_template("baselining.html", distribution=_distribution(), meld_message="")
+    return redirect(url_for("baseline_etc"))
+
+
+@app.get("/baseline_etc")
+def baseline_etc():
+    return render_template("baselining.html", distribution=_distribution(), meld_message="", area="etc", page_title="baseline_etc", vm_root="/etc", supports_extras=True)
+
+
+@app.get("/baseline_bin")
+def baseline_bin():
+    return render_template("baselining.html", distribution=_distribution(), meld_message="", area="bin", page_title="baseline_bin", vm_root="/", supports_extras=False)
 
 
 @app.get("/api/baseline")
 def baseline_api():
+    area = _baseline_area(request.args.get("area", "etc"))
     show_extras = request.args.get("show_extras", "true").lower() in {"1", "true", "yes"}
-    return jsonify(_baseline_tree(show_extras=show_extras))
+    return jsonify(_baseline_tree(show_extras=show_extras and area == "etc", area=area))
 
 
 @app.get("/api/baseline/extra-file")
 def baseline_extra_file_api():
+    area = _baseline_area(request.args.get("area", "etc"))
     rel = request.args.get("path", "")
-    vm = _baseline_extra_file_path(rel)
+    vm = _baseline_extra_file_path(rel, area)
     try:
         current = vm.read_text(encoding="utf-8", errors="replace")
         digest = hashlib.sha256(current.encode()).hexdigest()
@@ -226,11 +266,12 @@ def baseline_extra_file_api():
 
 @app.get("/api/baseline/file")
 def baseline_file_api():
+    area = _baseline_area(request.args.get("area", "etc"))
     rel = request.args.get("path", "")
-    base = _baseline_path(rel)
-    vm = Path("/etc") / rel
+    base = _baseline_path(rel, area)
+    vm = _baseline_vm_root(area) / rel
     if base.is_symlink(): abort(400, "Symbolic links are listed but not opened.")
-    elif base.is_file(): baseline_text = base.read_text(encoding="utf-8", errors="replace")
+    elif base.is_file(): baseline_bytes = base.read_bytes()
     else: abort(400)
     unreadable = False
     same = False
@@ -238,33 +279,48 @@ def baseline_file_api():
         vm_link = vm.is_symlink()
         vm_exists = vm_link or vm.exists()
         vm_file = not vm_link and vm.is_file()
-        current_text = vm.read_text(encoding="utf-8", errors="replace") if vm_file else ""
-        same = vm_file and base.read_bytes() == vm.read_bytes()
+        current_bytes = vm.read_bytes() if vm_file else b""
+        same = vm_file and baseline_bytes == current_bytes
     except OSError:
         vm_link = False
         vm_exists = True
         vm_file = False
-        current_text = ""
+        current_bytes = b""
         unreadable = True
-    digest = hashlib.sha256(current_text.encode()).hexdigest() if vm_file else ("unreadable" if unreadable else "missing")
+    binary = b"\0" in baseline_bytes or b"\0" in current_bytes
+    if not binary:
+        try:
+            baseline_text = baseline_bytes.decode("utf-8")
+            current_text = current_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            binary = True
+    if binary:
+        baseline_text = "[Binary file — compare with Meld]"
+        current_text = "[Binary file — compare with Meld]" if vm_file else ""
+    digest = hashlib.sha256(current_bytes).hexdigest() if vm_file else ("unreadable" if unreadable else "missing")
     a, b = baseline_text.splitlines(keepends=True), current_text.splitlines(keepends=True)
     rows = []
-    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(a=a, b=b, autojunk=False).get_opcodes():
-        if tag == "equal":
-            rows.extend((i + 1, a[i], j + 1, b[j], "same") for i, j in zip(range(i1, i2), range(j1, j2)))
-        elif tag == "replace":
-            count = max(i2-i1, j2-j1)
-            for k in range(count): rows.append((i1+k+1 if i1+k<i2 else "", a[i1+k] if i1+k<i2 else "", j1+k+1 if j1+k<j2 else "", b[j1+k] if j1+k<j2 else "", "modified"))
-        elif tag == "delete": rows.extend((i+1, a[i], "", "", "removed") for i in range(i1, i2))
-        else: rows.extend(("", "", j+1, b[j], "added") for j in range(j1, j2))
-    return jsonify({"path": rel, "baseline": baseline_text, "current": current_text, "rows": rows, "same": same and not unreadable, "missing": not vm_exists, "unreadable": unreadable, "digest": digest, "link": base.is_symlink()})
+    if binary:
+        if not same:
+            rows.append((1, baseline_text, 1 if vm_file else "", current_text, "modified" if vm_file else "removed"))
+    else:
+        for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(a=a, b=b, autojunk=False).get_opcodes():
+            if tag == "equal":
+                rows.extend((i + 1, a[i], j + 1, b[j], "same") for i, j in zip(range(i1, i2), range(j1, j2)))
+            elif tag == "replace":
+                count = max(i2-i1, j2-j1)
+                for k in range(count): rows.append((i1+k+1 if i1+k<i2 else "", a[i1+k] if i1+k<i2 else "", j1+k+1 if j1+k<j2 else "", b[j1+k] if j1+k<j2 else "", "modified"))
+            elif tag == "delete": rows.extend((i+1, a[i], "", "", "removed") for i in range(i1, i2))
+            else: rows.extend(("", "", j+1, b[j], "added") for j in range(j1, j2))
+    return jsonify({"path": rel, "baseline": baseline_text, "current": current_text, "rows": rows, "same": same and not unreadable, "missing": not vm_exists, "unreadable": unreadable, "digest": digest, "link": base.is_symlink(), "binary": binary})
 
 
 @app.post("/baselining/meld")
 def baseline_meld():
+    area = _baseline_area(request.form.get("area", "etc"))
     rel = request.form.get("path", "")
-    base = _baseline_path(rel)
-    vm = Path("/etc") / rel
+    base = _baseline_path(rel, area)
+    vm = _baseline_vm_root(area) / rel
     try:
         if base.is_symlink() or not base.is_file():
             error = "The selected baseline is not a regular file."
@@ -275,7 +331,9 @@ def baseline_meld():
     except OSError as exc:
         error = f"The matching VM file could not be checked: {exc}"
     return render_template(
-        "baselining.html", distribution=_distribution(),
+        "baselining.html", distribution=_distribution(), area=area,
+        page_title="baseline_bin" if area == "bin" else "baseline_etc",
+        vm_root="/" if area == "bin" else "/etc", supports_extras=area == "etc",
         meld_message=error or "Meld comparison launched.",
     ), 400 if error else 200
 
@@ -283,11 +341,12 @@ def baseline_meld():
 @app.post("/api/baseline/save")
 def baseline_save_api():
     data = request.get_json(silent=True) or {}
+    area = _baseline_area(data.get("area", "etc"))
     rel, content, expected = data.get("path"), data.get("content"), data.get("digest")
     if not isinstance(content, str) or not isinstance(expected, str): abort(400)
-    base = _baseline_path(rel)
+    base = _baseline_path(rel, area)
     if base.is_symlink() or not base.is_file(): abort(400)
-    vm = Path("/etc") / rel
+    vm = _baseline_vm_root(area) / rel
     if vm.is_symlink() or (vm.exists() and not vm.is_file()): return jsonify(error="Refusing to write through a symlink or non-file."), 400
     actual = hashlib.sha256(vm.read_bytes()).hexdigest() if vm.is_file() else "missing"
     if actual != expected: return jsonify(error="The VM file changed since it was loaded. Refresh and try again."), 409
@@ -450,11 +509,17 @@ def _file_signature(path: Path) -> str | None:
 def _files_for_script(script_path: str) -> dict[str, list[str]]:
     task = _task_by_script(script_path)
     logs: list[str] = []
+    configs: list[str] = []
     if task:
-        if task["script"] == script_path:
+        if task.get("script") == script_path:
             logs = list(task.get("logs", []))
         elif task.get("second", {}).get("script") == script_path:
             logs = list(task["second"].get("logs", []))
+        else:
+            entry = next((entry for entry in task.get("scripts", []) if entry["script"] == script_path), None)
+            if entry:
+                logs = list(entry.get("logs", []))
+                configs = list(entry.get("configs", []))
     logs = [path for path in logs if _is_regular_view_file(path)]
     output = _status(script_path).get("output")
     if output and _is_regular_view_file(output):
@@ -463,7 +528,7 @@ def _files_for_script(script_path: str) -> dict[str, list[str]]:
     error_output = run_status.get("error_output")
     if run_status.get("status") == "Failed" and error_output and _is_regular_view_file(error_output):
         logs.append(error_output)
-    modified = []
+    modified = list(configs)
     home_shell_files: set[str] = set()
     if script_path == "config/file_permissions.sh":
         try:
@@ -495,10 +560,16 @@ def _all_tasks() -> list[dict[str, Any]]:
     result = []
     for task in TASKS:
         item = dict(task)
-        item["status"] = _status(item["script"])
-        item["files"] = _files_for_script(item["script"])
+        if item.get("script"):
+            item["status"] = _status(item["script"])
+            item["files"] = _files_for_script(item["script"])
+        else:
+            item["status"] = {"status": "Ready", "message": "Ready"}
+            item["files"] = {"logs": [], "configs": []}
         item["log_files"] = item["files"]["logs"]
         item["config_files"] = item["files"]["configs"]
+        if item.get("scripts"):
+            item["script_entries"] = [dict(entry, status=_status(entry["script"]), files=_files_for_script(entry["script"])) for entry in item["scripts"]]
         if item.get("second"):
             item["second"] = dict(item["second"], status=_status(item["second"]["script"]))
             item["second_files"] = _files_for_script(item["second"]["script"])
@@ -508,7 +579,7 @@ def _all_tasks() -> list[dict[str, Any]]:
 
 def _task_by_script(script: str) -> dict[str, Any] | None:
     for task in TASKS:
-        if task["script"] == script or task.get("second", {}).get("script") == script:
+        if task.get("script") == script or task.get("second", {}).get("script") == script or any(entry["script"] == script for entry in task.get("scripts", [])):
             return task
     return None
 
@@ -600,7 +671,8 @@ def _execute_script_impl(script: str, run_id: str) -> None:
     if os.geteuid() != 0 and not privilege:
         _finish_run(script, run_id, 1, "Non-interactive sudo or doas is not configured. Run dashboard setup with an administrator; no authentication dialog was opened.", {})
         return
-    script_args = task.get("args", []) if task and task.get("script") == script else task.get("second", {}).get("args", []) if task else []
+    script_entry = next((entry for entry in task.get("scripts", []) if entry["script"] == script), None) if task else None
+    script_args = task.get("args", []) if task and task.get("script") == script else task.get("second", {}).get("args", []) if task and task.get("second", {}).get("script") == script else (script_entry or {}).get("args", [])
     command = [*privilege, "bash", str(script_path), *(str(ROOT / value) if not Path(value).is_absolute() else value for value in script_args)]
     output_path = ROOT / "log" / "webapp-runs" / f"{run_id}.log"
     stderr_path = output_path.with_name(f"{run_id}-stderr.tmp")

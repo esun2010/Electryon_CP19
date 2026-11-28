@@ -1,0 +1,4 @@
+# One approved absolute path<TAB>expected permission mode (octal).
+# Sticky temporary directories are allowed when their mode is exactly 1777.
+/tmp	1777
+/var/tmp	1777

@@ -1,21 +1,21 @@
 {% extends "base.html" %}
-{% block title %}Baselining{% endblock %}
+{% block title %}{{ page_title }}{% endblock %}
 {% block body %}
-<div class="page-heading">
-  <h1>Baselining</h1>
-  <p>{{ distribution|title }} trusted configuration compared with this VM's /etc.</p>
+<div class="page-heading" id="baseline-page" data-area="{{ area }}" data-vm-root="{{ vm_root }}">
+  <h1>{{ page_title }}</h1>
+  {% if area == 'bin' %}<p>{{ distribution|title }} collected binaries compared with their current files on this VM.</p>{% else %}<p>{{ distribution|title }} trusted configuration compared with this VM's /etc.</p>{% endif %}
 </div>
 <div class="baseline-toolbar">
   <button class="button secondary" id="refresh" type="button">Refresh</button>
   <button class="button secondary" id="hide-same" type="button" aria-pressed="false">Hide same</button>
-  <button class="button secondary" id="show-extras" type="button" aria-pressed="true">Hide extra files</button>
+  {% if supports_extras %}<button class="button secondary" id="show-extras" type="button" aria-pressed="true">Hide extra files</button>{% endif %}
   <button class="button secondary" id="reshow-hidden" type="button" disabled>Reshow hidden items</button>
   <span id="notice" data-initial-message="{{ meld_message|default('', true) }}" role="status"></span>
-  <span class="legend"><i class="dot modified"></i> Modified <i class="dot missing"></i> Missing <i class="dot unreadable"></i> Not readable by dashboard <i class="dot extra"></i> Extra file</span>
+  <span class="legend"><i class="dot modified"></i> Modified <i class="dot missing"></i> Missing <i class="dot unreadable"></i> Not readable by dashboard{% if supports_extras %} <i class="dot extra"></i> Extra file{% endif %}</span>
 </div>
 <div class="baseline-layout">
   <aside class="baseline-tree panel">
-    <h2>Configuration</h2>
+    <h2>{% if area == 'bin' %}Collected binaries{% else %}Configuration{% endif %}</h2>
     <div id="tree"></div>
   </aside>
   <section class="baseline-work panel">
@@ -29,6 +29,7 @@
         <button class="button save-button" id="save" type="button" disabled>Save VM file</button>
         <form id="meld-form" method="post" action="{{ url_for('baseline_meld') }}">
           <input id="meld-path" type="hidden" name="path">
+          <input type="hidden" name="area" value="{{ area }}">
           <button class="button secondary" id="meld" type="submit" disabled>Open in Meld</button>
         </form>
       </div>
