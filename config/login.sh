@@ -32,26 +32,6 @@ if [[ "$CP_DISTRO" == mint ]]; then
     fi
     log 'VERIFIED Mint nopasswdlogin group has no supplementary members'
 fi
-restart_display_manager() {
-    local service="$1"
-    if command -v systemctl >/dev/null 2>&1; then
-        if systemctl is-active --quiet "$service"; then
-            log "RESTARTING $service to apply login policy; active graphical sessions will close"
-            systemctl restart "$service" || { log "FAILED restarting $service to apply login policy"; return 1; }
-            log "RESTARTED $service; login policy is active"
-        else
-            log "$service is not active; login policy will apply when it starts"
-        fi
-    elif command -v service >/dev/null 2>&1 && service "$service" status >/dev/null 2>&1; then
-        log "RESTARTING $service to apply login policy; active graphical sessions will close"
-        service "$service" restart || { log "FAILED restarting $service to apply login policy"; return 1; }
-        log "RESTARTED $service; login policy is active"
-    else
-        log "FAILED applying login policy: cannot determine or restart $service"
-        return 1
-    fi
-}
-
 # Debian-family display-manager selection is authoritative when available.
 manager=
 if [[ -s /etc/X11/default-display-manager ]]; then
@@ -123,15 +103,13 @@ if [[ "$manager" == lightdm ]]; then
     audit_file_change "$LIGHTDM_CONF" write_lightdm_guest_policy
     log 'Disabled LightDM guest sessions and autologin in configuration files'
     log 'Disabled existing local seat-specific guest overrides and cleared named-user autologin settings'
-    restart_display_manager lightdm || exit 1
 elif [[ -n "$manager" ]]; then
     configure_other_login_manager "$manager"
-    case "$manager" in
-        gdm|gdm3) restart_display_manager "$manager" || exit 1 ;;
-        sddm) restart_display_manager sddm || exit 1 ;;
-    esac
 else
     log 'No supported display manager installed; graphical-login configuration skipped'
+fi
+if [[ -n "$manager" ]]; then
+    log "Login policy saved for $manager; it will apply the next time the display manager starts; active sessions were left running"
 fi
 lock_root_password || exit 1
 log 'Guest-login hardening complete'
