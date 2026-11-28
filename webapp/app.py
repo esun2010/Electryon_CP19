@@ -121,8 +121,10 @@ def _baseline_root(area: str = "etc") -> Path:
     distro = _distribution()
     folder = BASELINE_DIRS[area].get(distro)
     if not folder:
+        if distro in {"debian", "ubuntu", "mint"}:
+            abort(404, f"No {distro} {area} baseline is available.")
         abort(400, "Select a supported distribution first.")
-    path = ROOT / folder
+    path = ROOT / "baseline" / folder
     if not path.is_dir():
         abort(404, f"No {distro} baseline is available.")
     return path
@@ -152,26 +154,24 @@ def _baseline_extra_file_path(rel: str, area: str = "etc") -> Path:
     if len(parts) < 2 or any(part in ("", ".", "..") for part in parts):
         abort(400)
 
-    if area != "etc":
-        abort(404)
     base = _baseline_root(area)
     baseline_parent = base
-    vm_parent = Path("/etc")
+    vm_parent = _baseline_vm_root(area)
     for part in parts[:-1]:
         baseline_parent = baseline_parent / part
         vm_parent = vm_parent / part
         if baseline_parent.is_symlink() or not baseline_parent.is_dir():
             abort(404, "Extra files are only available inside directories included in the baseline.")
-        if vm_parent.is_symlink() or not vm_parent.is_dir():
+        if (area == "etc" and vm_parent.is_symlink()) or not vm_parent.is_dir():
             abort(404)
 
     baseline_file = base.joinpath(*parts)
     if baseline_file.exists() or baseline_file.is_symlink():
         abort(404, "This path is already part of the baseline.")
-    vm_file = Path("/etc").joinpath(*parts)
+    vm_file = _baseline_vm_root(area).joinpath(*parts)
     if vm_file.is_symlink() or not vm_file.is_file():
         abort(404, "The extra file is no longer available.")
-    if not vm_file.resolve(strict=True).is_relative_to(Path("/etc").resolve(strict=True)):
+    if not vm_file.resolve(strict=True).is_relative_to(_baseline_vm_root(area).resolve(strict=True)):
         abort(400)
     return vm_file
 
@@ -195,7 +195,7 @@ def _baseline_tree(show_extras: bool = True, area: str = "etc") -> dict[str, Any
             vm = vm_root / child
             if baseline_kind == "dir":
                 children = walk(item, child)
-                statuses = sorted({status for node in children for status in node.get("statuses", []) if status != "extra"})
+                statuses = sorted({status for node in children for status in node.get("statuses", [])})
                 entries.append({"name": item.name, "path": child, "kind": "dir", "children": children, "statuses": statuses})
             else:
                 try:
@@ -210,12 +210,18 @@ def _baseline_tree(show_extras: bool = True, area: str = "etc") -> dict[str, Any
         if show_extras and rel:
             vm_directory = vm_root / rel
             try:
-                if not vm_directory.is_symlink() and vm_directory.is_dir():
+                if (area == "bin" or not vm_directory.is_symlink()) and vm_directory.is_dir():
                     for item in vm_directory.iterdir():
                         try:
-                            if item.name in baseline_names or item.is_symlink() or not item.is_file():
+                            if item.name in baseline_names:
                                 continue
                             child = f"{rel}/{item.name}"
+                            if item.is_symlink():
+                                if area == "bin":
+                                    entries.append({"name": item.name, "path": child, "kind": "link", "statuses": ["extra"], "extra": True})
+                                continue
+                            if not item.is_file():
+                                continue
                             entries.append({"name": item.name, "path": child, "kind": "file", "statuses": ["extra"], "extra": True})
                         except OSError:
                             continue
@@ -238,7 +244,7 @@ def baseline_etc():
 
 @app.get("/baseline_bin")
 def baseline_bin():
-    return render_template("baselining.html", distribution=_distribution(), meld_message="", area="bin", page_title="baseline_bin", vm_root="/", supports_extras=False)
+    return render_template("baselining.html", distribution=_distribution(), meld_message="", area="bin", page_title="baseline_bin", vm_root="/", supports_extras=True)
 
 
 @app.get("/api/baseline")
@@ -333,7 +339,7 @@ def baseline_meld():
     return render_template(
         "baselining.html", distribution=_distribution(), area=area,
         page_title="baseline_bin" if area == "bin" else "baseline_etc",
-        vm_root="/" if area == "bin" else "/etc", supports_extras=area == "etc",
+        vm_root="/" if area == "bin" else "/etc", supports_extras=True,
         meld_message=error or "Meld comparison launched.",
     ), 400 if error else 200
 

@@ -15,7 +15,7 @@ load_distribution || {
     exit 1
 }
 
-DEST="$REPO_ROOT/${CP_DISTRO}_etc"
+DEST="$REPO_ROOT/baseline/${CP_DISTRO}_etc"
 
 mkdir -p "$DEST"
 

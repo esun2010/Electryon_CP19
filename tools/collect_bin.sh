@@ -15,7 +15,7 @@ load_distribution || {
     exit 1
 }
 
-DEST="$REPO_ROOT/${CP_DISTRO}_bin"
+DEST="$REPO_ROOT/baseline/${CP_DISTRO}_bin"
 
 mkdir -p "$DEST"
 
@@ -24,7 +24,7 @@ if ! command -v rsync >/dev/null 2>&1; then
     exit 1
 fi
 
-# Binary directories (stored under ${CP_DISTRO}_bin with the original path preserved)
+# Binary directories (stored under baseline/${CP_DISTRO}_bin with the original path preserved)
 BIN_DIRS=(
     /bin
     /sbin
