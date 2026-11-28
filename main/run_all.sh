@@ -13,7 +13,7 @@ source "$SCRIPT_DIR/service_helpers/distribution.sh"
 load_distribution || exit 1
 source "$SCRIPT_DIR/service_helpers/task_paths.sh"
 # CyberPatriot scoring tasks.
-ORDER=(usr mp3 ker sys pol log per pkg cpkg csvc mal)
+ORDER=(usr mp3 ker sys pol log per cpkg csvc)
 declare -A SCRIPT_MAP=(
     [sys]=config/system_hardening.sh
     [ker]=config/kernel.sh
@@ -22,8 +22,6 @@ declare -A SCRIPT_MAP=(
     [pol]=password_management/pwd_policy.sh
     [usr]=user_management/user_management.sh
     [mp3]=rm_stuff/rm_mp3+.sh
-    [pkg]=rm_stuff/bad_pkg.sh
-    [mal]=rm_stuff/malware_scan.sh
     [cpkg]=compare/compare_pkgs.sh
     [csvc]=compare/compare_services.sh
 )
@@ -35,10 +33,8 @@ declare -A DESCRIPTION=(
     [pol]='Password Policy'
     [log]='Guest Login'
     [per]='File Permissions'
-    [pkg]='Bad Packages'
     [cpkg]='Package Comparison'
     [csvc]='Service Comparison'
-    [mal]='Malware Scan (ClamAV and Lynis)'
 )
 resolve_task_paths
 

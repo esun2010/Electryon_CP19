@@ -47,15 +47,11 @@ TASKS = [
     {"id": "per", "name": "File Permissions", "script": "config/file_permissions.sh", "configs": ["/etc", "/usr/local/etc", "/usr/lib/systemd/system", "/usr/share/ca-certificates", "/etc/pki", "/usr/local/share/ca-certificates", "/lib/security", "/lib64/security", "/usr/lib/security", "/usr/lib64/security", "/boot/grub/grub.cfg", "/boot/grub2/grub.cfg", "/boot/efi/EFI/ubuntu/grub.cfg", "/boot/efi/EFI/centos/grub.cfg", "/boot/efi/EFI/redhat/grub.cfg", "/boot/loader/entries", "/etc/rc.d"]},
     {"id": "cpkg", "name": "Package Comparison", "script": "compare/compare_pkgs.sh", "logs": ["log/pkgs_log.txt"]},
     {"id": "csvc", "name": "Service Comparison", "script": "compare/compare_services.sh", "logs": ["log/services_log.txt"]},
-    {"id": "pkg", "name": "Bad Packages", "script": "rm_stuff/bad_pkg.sh", "edit_packages": True, "configs": ["/etc", "/usr/local/etc"]},
-    {"id": "mal", "name": "Malware and Security Scan", "script": "rm_stuff/malware_scan.sh", "logs": ["log/clamav.txt", "log/lynis.txt"]},
 ]
 
 AUTO_RUN_EXCLUDED_SCRIPTS = {
-    "rm_stuff/bad_pkg.sh",
     "user_management/user_management.sh",
     "rm_stuff/rm_mp3+.sh",
-    "rm_stuff/malware_scan.sh",
 }
 AUTO_RUN_SCRIPTS = [task["script"] for task in TASKS if task["script"] not in AUTO_RUN_EXCLUDED_SCRIPTS]
 
@@ -125,11 +121,42 @@ def _baseline_path(rel: str) -> Path:
     return path
 
 
-def _baseline_tree() -> dict[str, Any]:
+def _baseline_extra_file_path(rel: str) -> Path:
+    if not rel or "\\" in rel or rel.startswith("/"):
+        abort(400)
+    parts = Path(rel).parts
+    if len(parts) < 2 or any(part in ("", ".", "..") for part in parts):
+        abort(400)
+
+    base = _baseline_root()
+    baseline_parent = base
+    vm_parent = Path("/etc")
+    for part in parts[:-1]:
+        baseline_parent = baseline_parent / part
+        vm_parent = vm_parent / part
+        if baseline_parent.is_symlink() or not baseline_parent.is_dir():
+            abort(404, "Extra files are only available inside directories included in the baseline.")
+        if vm_parent.is_symlink() or not vm_parent.is_dir():
+            abort(404)
+
+    baseline_file = base.joinpath(*parts)
+    if baseline_file.exists() or baseline_file.is_symlink():
+        abort(404, "This path is already part of the baseline.")
+    vm_file = Path("/etc").joinpath(*parts)
+    if vm_file.is_symlink() or not vm_file.is_file():
+        abort(404, "The extra file is no longer available.")
+    if not vm_file.resolve(strict=True).is_relative_to(Path("/etc").resolve(strict=True)):
+        abort(400)
+    return vm_file
+
+
+def _baseline_tree(show_extras: bool = True) -> dict[str, Any]:
     root = _baseline_root()
     def walk(directory: Path, rel: str = "") -> list[dict[str, Any]]:
         entries = []
-        for item in sorted(directory.iterdir(), key=lambda p: (not p.is_dir(), p.name.casefold())):
+        baseline_items = list(directory.iterdir())
+        baseline_names = {item.name for item in baseline_items}
+        for item in sorted(baseline_items, key=lambda p: (not p.is_dir(), p.name.casefold())):
             child = f"{rel}/{item.name}".lstrip("/")
             if item.is_symlink():
                 baseline_kind = "link"
@@ -140,7 +167,7 @@ def _baseline_tree() -> dict[str, Any]:
             vm = Path("/etc") / child
             if baseline_kind == "dir":
                 children = walk(item, child)
-                statuses = sorted({status for node in children for status in node.get("statuses", [])})
+                statuses = sorted({status for node in children for status in node.get("statuses", []) if status != "extra"})
                 entries.append({"name": item.name, "path": child, "kind": "dir", "children": children, "statuses": statuses})
             else:
                 try:
@@ -152,6 +179,21 @@ def _baseline_tree() -> dict[str, Any]:
                 except OSError:
                     status = "unreadable"
                 entries.append({"name": item.name, "path": child, "kind": baseline_kind, "statuses": [] if status == "same" else [status]})
+        if show_extras and rel:
+            vm_directory = Path("/etc") / rel
+            try:
+                if not vm_directory.is_symlink() and vm_directory.is_dir():
+                    for item in vm_directory.iterdir():
+                        try:
+                            if item.name in baseline_names or item.is_symlink() or not item.is_file():
+                                continue
+                            child = f"{rel}/{item.name}"
+                            entries.append({"name": item.name, "path": child, "kind": "file", "statuses": ["extra"], "extra": True})
+                        except OSError:
+                            continue
+            except OSError:
+                pass
+        entries.sort(key=lambda node: (node["kind"] != "dir", node["name"].casefold()))
         return entries
     return {"distribution": _distribution(), "tree": walk(root)}
 
@@ -163,7 +205,23 @@ def baselining():
 
 @app.get("/api/baseline")
 def baseline_api():
-    return jsonify(_baseline_tree())
+    show_extras = request.args.get("show_extras", "true").lower() in {"1", "true", "yes"}
+    return jsonify(_baseline_tree(show_extras=show_extras))
+
+
+@app.get("/api/baseline/extra-file")
+def baseline_extra_file_api():
+    rel = request.args.get("path", "")
+    vm = _baseline_extra_file_path(rel)
+    try:
+        current = vm.read_text(encoding="utf-8", errors="replace")
+        digest = hashlib.sha256(current.encode()).hexdigest()
+        unreadable = False
+    except OSError:
+        current = ""
+        digest = "unreadable"
+        unreadable = True
+    return jsonify({"path": rel, "current": current, "digest": digest, "unreadable": unreadable})
 
 
 @app.get("/api/baseline/file")
@@ -406,9 +464,21 @@ def _files_for_script(script_path: str) -> dict[str, list[str]]:
     if run_status.get("status") == "Failed" and error_output and _is_regular_view_file(error_output):
         logs.append(error_output)
     modified = []
+    home_shell_files: set[str] = set()
+    if script_path == "config/file_permissions.sh":
+        try:
+            for user in pwd.getpwall():
+                home = Path(user.pw_dir)
+                if not home.is_absolute():
+                    continue
+                home_shell_files.update(str(home / name) for name in (".bashrc", ".profile"))
+        except OSError:
+            pass
     with STATE_LOCK:
         state = _load_state()
     for path in state.get("modified", {}).get(script_path, []):
+        if path in home_shell_files:
+            continue
         try:
             if _is_regular_view_file(path):
                 modified.append(path)
@@ -708,46 +778,6 @@ def save_input(relpath: str):
     except OSError as exc:
         return _render_input_editor(relpath, path.name, content, str(exc), 500)
     return redirect(url_for("edit_input", relpath=relpath, saved="1"))
-
-
-@app.get("/edit-packages")
-def edit_packages():
-    path = ROOT / "rm_stuff" / "bad_pkg.sh"
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError as exc:
-        return render_template("packages.html", packages=[], error=str(exc)), 500
-    match = re.search(r"^BAD_PACKAGES=\(([^)]*)\)$", text, re.MULTILINE)
-    if not match:
-        return render_template("packages.html", packages=[], error="Could not locate BAD_PACKAGES in rm_stuff/bad_pkg.sh."), 500
-    packages = match.group(1).split()
-    return render_template("packages.html", packages=packages, error=None)
-
-
-@app.post("/edit-packages")
-def save_packages():
-    path = ROOT / "rm_stuff" / "bad_pkg.sh"
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError as exc:
-        return render_template("packages.html", packages=[], error=str(exc)), 500
-    match = re.search(r"^BAD_PACKAGES=\(([^)]*)\)$", text, re.MULTILINE)
-    if not match:
-        abort(500)
-    packages = [line.strip() for line in request.form.get("packages", "").splitlines() if line.strip()]
-    if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9+_.-]*", package) for package in packages):
-        return render_template("packages.html", packages=packages, error="Use one package name per line; letters, digits, +, _, . and - are allowed."), 400
-    replacement = "BAD_PACKAGES=(" + " ".join(packages) + ")"
-    updated = text[:match.start()] + replacement + text[match.end():]
-    temporary = path.with_suffix(".sh.tmp")
-    try:
-        temporary.write_text(updated, encoding="utf-8")
-        os.chmod(temporary, path.stat().st_mode & 0o777)
-        temporary.replace(path)
-    except OSError as exc:
-        temporary.unlink(missing_ok=True)
-        return render_template("packages.html", packages=packages, error=str(exc)), 500
-    return redirect(url_for("edit_packages", saved="1"))
 
 
 @app.get("/view")

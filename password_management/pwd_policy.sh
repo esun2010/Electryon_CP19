@@ -3,6 +3,7 @@ set -Eeuo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../config/logging.sh"
 source "$SCRIPT_DIR/../service_helpers/permissions.sh"
+source "$SCRIPT_DIR/../service_helpers/root_account.sh"
 [[ $EUID == 0 ]] || { echo 'Run this script as root.' >&2; exit 1; }
 init_logging
 command -v pam-auth-update >/dev/null || { log 'FAILED: this password policy requires Debian/Ubuntu pam-auth-update'; exit 1; }
@@ -110,10 +111,7 @@ configure_existing_account_aging() {
     log "Applied 7-day minimum, 90-day maximum, and 7-day warning to $count existing interactive local accounts, including root"
 }
 configure_existing_account_aging
-passwd -l root || { log 'FAILED locking the root password'; exit 1; }
-root_status=$(passwd -S root) || { log 'FAILED verifying root password status'; exit 1; }
-[[ " $root_status " == *' L '* ]] || { log 'FAILED: root password is not locked'; exit 1; }
-log 'LOCKED root password authentication; sudo access remains available'
+lock_root_password || exit 1
 configure_pwquality() {
     local setting
     for setting in minlen:12 dcredit:-1 ucredit:-1 lcredit:-1 ocredit:-1 \

@@ -8,8 +8,10 @@
 <div class="baseline-toolbar">
   <button class="button secondary" id="refresh" type="button">Refresh</button>
   <button class="button secondary" id="hide-same" type="button" aria-pressed="false">Hide same</button>
+  <button class="button secondary" id="show-extras" type="button" aria-pressed="true">Hide extra files</button>
+  <button class="button secondary" id="reshow-hidden" type="button" disabled>Reshow hidden items</button>
   <span id="notice" data-initial-message="{{ meld_message|default('', true) }}" role="status"></span>
-  <span class="legend"><i class="dot modified"></i> Modified <i class="dot missing"></i> Missing <i class="dot unreadable"></i> Not readable by dashboard</span>
+  <span class="legend"><i class="dot modified"></i> Modified <i class="dot missing"></i> Missing <i class="dot unreadable"></i> Not readable by dashboard <i class="dot extra"></i> Extra file</span>
 </div>
 <div class="baseline-layout">
   <aside class="baseline-tree panel">
@@ -33,7 +35,7 @@
     </div>
     <div class="diff-columns">
       <div class="diff-column">
-        <h3>Safe baseline</h3>
+        <h3 id="baseline-pane-title">Safe baseline</h3>
         <div id="left-lines" class="diff-view"></div>
       </div>
       <div class="diff-column">

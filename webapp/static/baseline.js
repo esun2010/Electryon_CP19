@@ -8,18 +8,74 @@ const meld = document.querySelector('#meld');
 const meldPath = document.querySelector('#meld-path');
 const notice = document.querySelector('#notice');
 const hideSameButton = document.querySelector('#hide-same');
+const showExtrasButton = document.querySelector('#show-extras');
+const reshowHiddenButton = document.querySelector('#reshow-hidden');
+const baselinePaneTitle = document.querySelector('#baseline-pane-title');
 
 let selected = null;
 let selectedSame = false;
+let selectedExtra = false;
 let digest = null;
 let editing = false;
 const hideSameStorageKey = 'cyberpatriot-baseline-hide-same';
+const showExtrasStorageKey = 'cyberpatriot-baseline-show-extras';
+const hiddenPathsStorageKey = 'cyberpatriot-baseline-hidden-paths';
 let hideSame = false;
+let showExtras = true;
+let manuallyHiddenPaths = new Set();
 let initialMessage = notice.dataset.initialMessage || '';
 
 try { hideSame = localStorage.getItem(hideSameStorageKey) === 'true'; } catch (_) { /* Keep the default visible if storage is unavailable. */ }
+try {
+  const savedShowExtras = localStorage.getItem(showExtrasStorageKey);
+  showExtras = savedShowExtras === null ? true : savedShowExtras === 'true';
+} catch (_) { /* Keep the default visible if storage is unavailable. */ }
+try {
+  const savedHiddenPaths = JSON.parse(localStorage.getItem(hiddenPathsStorageKey) || '[]');
+  if (Array.isArray(savedHiddenPaths)) manuallyHiddenPaths = new Set(savedHiddenPaths.filter((path) => typeof path === 'string'));
+} catch (_) { /* Keep the current page usable if storage is unavailable. */ }
 hideSameButton.textContent = hideSame ? 'Show same' : 'Hide same';
 hideSameButton.setAttribute('aria-pressed', String(hideSame));
+showExtrasButton.textContent = showExtras ? 'Hide extra files' : 'Show extra files';
+showExtrasButton.setAttribute('aria-pressed', String(showExtras));
+
+function updateReshowButton() {
+  const count = manuallyHiddenPaths.size;
+  reshowHiddenButton.textContent = count ? `Reshow hidden items (${count})` : 'Reshow hidden items';
+  reshowHiddenButton.disabled = count === 0;
+}
+
+function isManuallyHidden(path) {
+  for (const hiddenPath of manuallyHiddenPaths) {
+    if (path === hiddenPath || path.startsWith(`${hiddenPath}/`)) return true;
+  }
+  return false;
+}
+
+function persistHiddenPaths() {
+  try { localStorage.setItem(hiddenPathsStorageKey, JSON.stringify([...manuallyHiddenPaths])); } catch (_) { /* Current-page hiding still works. */ }
+  updateReshowButton();
+}
+
+function makeHideButton(path, kind) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'tree-hide-button';
+  button.textContent = 'Hide';
+  button.setAttribute('aria-label', `Hide ${kind} /etc/${path}`);
+  button.addEventListener('click', () => {
+    for (const hiddenPath of [...manuallyHiddenPaths]) {
+      if (hiddenPath.startsWith(`${path}/`)) manuallyHiddenPaths.delete(hiddenPath);
+    }
+    manuallyHiddenPaths.add(path);
+    persistHiddenPaths();
+    if (selected && (selected === path || selected.startsWith(`${path}/`))) clearSelection();
+    refresh();
+  });
+  return button;
+}
+
+updateReshowButton();
 
 function dot(status) {
   const element = document.createElement('i');
@@ -31,6 +87,8 @@ function dot(status) {
 function addTree(nodes, parent) {
   let visibleFiles = 0;
   for (const node of nodes) {
+    if (isManuallyHidden(node.path)) continue;
+    if (node.extra && !showExtras) continue;
     if (node.kind === 'dir') {
       const details = document.createElement('details');
       const summary = document.createElement('summary');
@@ -41,7 +99,10 @@ function addTree(nodes, parent) {
       const childFiles = addTree(node.children || [], children);
       if (hideSame && node.children?.length && childFiles === 0) continue;
       details.append(summary, children);
-      parent.append(details);
+      const row = document.createElement('div');
+      row.className = 'tree-directory-row';
+      row.append(details, makeHideButton(node.path, 'directory'));
+      parent.append(row);
       visibleFiles += childFiles;
       continue;
     }
@@ -55,8 +116,8 @@ function addTree(nodes, parent) {
     button.textContent = `${node.kind === 'link' ? '🔗 ' : '📄 '}${node.name}`;
     (node.statuses || []).forEach((status) => button.append(dot(status)));
     if (node.kind === 'link') button.disabled = true;
-    else button.addEventListener('click', () => openFile(node.path));
-    row.append(button);
+    else button.addEventListener('click', () => node.extra ? openExtraFile(node.path) : openFile(node.path));
+    row.append(button, makeHideButton(node.path, 'file'));
     parent.append(row);
     if (node.kind === 'file') visibleFiles += 1;
   }
@@ -65,14 +126,17 @@ function addTree(nodes, parent) {
 
 async function refresh() {
   try {
-    const response = await fetch('/api/baseline');
+    const response = await fetch(`/api/baseline?show_extras=${showExtras}`);
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Could not compare baseline');
     tree.replaceChildren();
     addTree(data.tree, tree);
     notice.textContent = initialMessage || 'Comparison refreshed.';
     initialMessage = '';
-    if (selected) await openFile(selected);
+    if (selected) {
+      if (selectedExtra) await openExtraFile(selected);
+      else await openFile(selected);
+    }
   } catch (error) {
     notice.textContent = error.message;
   }
@@ -100,8 +164,10 @@ function renderRows(rows) {
 function clearSelection() {
   selected = null;
   selectedSame = false;
+  selectedExtra = false;
   digest = null;
   editing = false;
+  baselinePaneTitle.textContent = 'Safe baseline';
   document.querySelector('#selected').textContent = 'Select a file';
   document.querySelector('#missing').textContent = '';
   left.replaceChildren();
@@ -121,8 +187,10 @@ async function openFile(path) {
     if (!response.ok) throw new Error(data.error || 'Cannot open file');
     selected = path;
     selectedSame = data.same;
+    selectedExtra = false;
     digest = data.digest;
     editing = false;
+    baselinePaneTitle.textContent = 'Safe baseline';
     document.querySelector('#selected').textContent = `/etc/${path}`;
     document.querySelector('#missing').textContent = data.unreadable
       ? 'Current file cannot be read by the dashboard account.'
@@ -141,6 +209,57 @@ async function openFile(path) {
   }
 }
 
+function renderExtraContent(content) {
+  left.replaceChildren();
+  const placeholder = document.createElement('div');
+  placeholder.className = 'extra-placeholder';
+  placeholder.textContent = 'Not in baseline';
+  left.append(placeholder);
+  right.replaceChildren();
+  const lines = content ? content.replace(/\r\n/g, '\n').split('\n') : [];
+  if (lines.length && lines[lines.length - 1] === '') lines.pop();
+  lines.forEach((text, index) => {
+    const line = document.createElement('div');
+    const number = document.createElement('span');
+    const code = document.createElement('span');
+    line.className = 'diff-line added';
+    number.className = 'line-number';
+    number.textContent = String(index + 1);
+    code.className = 'line-text';
+    code.textContent = text || ' ';
+    line.append(number, code);
+    right.append(line);
+  });
+}
+
+async function openExtraFile(path) {
+  try {
+    const response = await fetch(`/api/baseline/extra-file?path=${encodeURIComponent(path)}`);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Cannot open extra file');
+    selected = path;
+    selectedSame = false;
+    selectedExtra = true;
+    digest = data.digest;
+    editing = false;
+    baselinePaneTitle.textContent = 'Not in baseline';
+    document.querySelector('#selected').textContent = `/etc/${path}`;
+    document.querySelector('#missing').textContent = data.unreadable
+      ? 'This extra file cannot be read by the dashboard account.'
+      : 'Extra file in the VM; no trusted baseline copy exists.';
+    renderExtraContent(data.current);
+    editor.hidden = true;
+    right.hidden = false;
+    edit.disabled = true;
+    edit.textContent = 'Edit';
+    save.disabled = true;
+    meld.disabled = true;
+    meldPath.value = '';
+  } catch (error) {
+    notice.textContent = error.message;
+  }
+}
+
 document.querySelector('#refresh').addEventListener('click', refresh);
 hideSameButton.addEventListener('click', () => {
   hideSame = !hideSame;
@@ -148,6 +267,19 @@ hideSameButton.addEventListener('click', () => {
   hideSameButton.textContent = hideSame ? 'Show same' : 'Hide same';
   hideSameButton.setAttribute('aria-pressed', String(hideSame));
   if (hideSame && selectedSame) clearSelection();
+  refresh();
+});
+showExtrasButton.addEventListener('click', () => {
+  showExtras = !showExtras;
+  try { localStorage.setItem(showExtrasStorageKey, String(showExtras)); } catch (_) { /* Current-page toggle still works. */ }
+  showExtrasButton.textContent = showExtras ? 'Hide extra files' : 'Show extra files';
+  showExtrasButton.setAttribute('aria-pressed', String(showExtras));
+  if (!showExtras && selectedExtra) clearSelection();
+  refresh();
+});
+reshowHiddenButton.addEventListener('click', () => {
+  manuallyHiddenPaths.clear();
+  persistHiddenPaths();
   refresh();
 });
 edit.addEventListener('click', () => {

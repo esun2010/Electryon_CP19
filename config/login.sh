@@ -6,8 +6,23 @@ source "$SCRIPT_DIR/../config/logging.sh"
 [[ $(id -u) == 0 ]] || { echo 'Run as root.' >&2; exit 1; }
 source "$SCRIPT_DIR/../service_helpers/distribution.sh"
 source "$SCRIPT_DIR/../service_helpers/login_manager.sh"
+source "$SCRIPT_DIR/../service_helpers/root_account.sh"
 load_distribution || exit 1
 init_logging
+if awk -F: '$1 == "guest" { found=1 } END { exit !found }' /etc/passwd; then
+    backup_account_databases
+    if ! userdel guest; then
+        log 'FAILED deleting local guest account; no forced deletion was attempted'
+        exit 1
+    fi
+    if awk -F: '$1 == "guest" { found=1 } END { exit !found }' /etc/passwd; then
+        log 'FAILED verifying deletion of the local guest account'
+        exit 1
+    fi
+    log 'DELETED local guest account; home directory and files retained'
+else
+    log 'No local guest account found; no account deletion needed'
+fi
 if [[ "$CP_DISTRO" == mint ]]; then
     nopasswd_group=$(getent group nopasswdlogin || true)
     nopasswd_members=${nopasswd_group##*:}
@@ -17,13 +32,26 @@ if [[ "$CP_DISTRO" == mint ]]; then
     fi
     log 'VERIFIED Mint nopasswdlogin group has no supplementary members'
 fi
-if id guest >/dev/null 2>&1; then
-    backup_account_databases
-    usermod -L guest
-    backup_account_databases
-    usermod -s /usr/sbin/nologin guest
-    log 'Locked local guest account and disabled its login shell; files retained'
-fi
+restart_display_manager() {
+    local service="$1"
+    if command -v systemctl >/dev/null 2>&1; then
+        if systemctl is-active --quiet "$service"; then
+            log "RESTARTING $service to apply login policy; active graphical sessions will close"
+            systemctl restart "$service" || { log "FAILED restarting $service to apply login policy"; return 1; }
+            log "RESTARTED $service; login policy is active"
+        else
+            log "$service is not active; login policy will apply when it starts"
+        fi
+    elif command -v service >/dev/null 2>&1 && service "$service" status >/dev/null 2>&1; then
+        log "RESTARTING $service to apply login policy; active graphical sessions will close"
+        service "$service" restart || { log "FAILED restarting $service to apply login policy"; return 1; }
+        log "RESTARTED $service; login policy is active"
+    else
+        log "FAILED applying login policy: cannot determine or restart $service"
+        return 1
+    fi
+}
+
 # Debian-family display-manager selection is authoritative when available.
 manager=
 if [[ -s /etc/X11/default-display-manager ]]; then
@@ -93,11 +121,17 @@ if [[ "$manager" == lightdm ]]; then
         return 1
     }
     audit_file_change "$LIGHTDM_CONF" write_lightdm_guest_policy
-    log 'Disabled LightDM guest sessions; saved configuration; active desktop retained'
+    log 'Disabled LightDM guest sessions and autologin in configuration files'
     log 'Disabled existing local seat-specific guest overrides and cleared named-user autologin settings'
+    restart_display_manager lightdm || exit 1
 elif [[ -n "$manager" ]]; then
     configure_other_login_manager "$manager"
+    case "$manager" in
+        gdm|gdm3) restart_display_manager "$manager" || exit 1 ;;
+        sddm) restart_display_manager sddm || exit 1 ;;
+    esac
 else
     log 'No supported display manager installed; graphical-login configuration skipped'
 fi
+lock_root_password || exit 1
 log 'Guest-login hardening complete'
