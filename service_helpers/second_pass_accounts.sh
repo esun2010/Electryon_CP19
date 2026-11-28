@@ -38,23 +38,73 @@ next_available_account_uid() {
     done
 }
 
-reassign_authorized_uid_zero_users() {
-    local name uid next_uid platform
-    platform=$(uname -s) || return 1
+passwd_metadata() {
+    stat -c '%u:%g:%a' /etc/passwd
+}
+
+restore_passwd_backup() {
+    local backup="$SYSTEM_BACKUP_DIR/files/etc/passwd" temporary
+    [[ -f "$backup" && ! -L "$backup" ]] || { log 'FAILED: no safe /etc/passwd backup is available for recovery'; return 1; }
+    temporary=$(mktemp /etc/.passwd.restore.XXXXXX) || return 1
+    if ! cp -p "$backup" "$temporary" || ! mv -f "$temporary" /etc/passwd; then
+        rm -f "$temporary"
+        log 'FAILED restoring /etc/passwd from the pre-remediation backup'
+        return 1
+    fi
+    log "RESTORED /etc/passwd from $backup after a failed UID correction"
+}
+
+reassign_uid_zero_users() {
+    local name uid next_uid metadata_before metadata_after editor validator
+    editor="$SECOND_ROOT/service_helpers/vipw_uid_editor.py"
+    validator="$SECOND_ROOT/service_helpers/vipw_uid_editor.py"
+    [[ -x "$editor" && -f "$editor" ]] || { log "FAILED: vipw editor helper is unavailable: $editor"; return 1; }
     ACCOUNT_RECORDS=$(local_account_records) || return 1
+    if ! awk -F: '$3 == 0 && $1 != "root" { found=1 } END { exit !found }' <<< "$ACCOUNT_RECORDS"; then
+        log 'UID-zero audit complete: root is the only UID-zero account'
+        return 0
+    fi
+    command -v vipw >/dev/null 2>&1 || { log 'FAILED: vipw is required to correct non-root UID-zero accounts'; return 1; }
+    command -v python3 >/dev/null 2>&1 || { log 'FAILED: python3 is required to validate vipw account changes'; return 1; }
+    metadata_before=$(passwd_metadata) || { log 'FAILED reading /etc/passwd ownership and permissions'; return 1; }
+    backup_account_databases || return 1
+    local backup_dir="$SYSTEM_BACKUP_DIR"
     while IFS=: read -r name _ uid _ _ _ _; do
-        [[ "$name" != root && -n "${AUTH_USERS[$name]:-}" && "$uid" == 0 ]] || continue
-        next_uid=$(next_available_account_uid) || return 1
-        backup_account_databases || return 1
-        case "$platform" in
-            Linux) usermod -u "$next_uid" "$name" || { log "FAILED assigning UID $next_uid to authorized UID-zero account $name"; return 1; } ;;
-            FreeBSD) pw usermod -n "$name" -u "$next_uid" || { log "FAILED assigning UID $next_uid to authorized UID-zero account $name"; return 1; } ;;
-            *) log "FAILED: cannot safely reassign UID-zero accounts on $platform"; return 1 ;;
-        esac
-        [[ $(id -u "$name") == "$next_uid" ]] || { log "FAILED verifying new UID for authorized account $name"; return 1; }
-        log "REASSIGNED authorized UID-zero account: $name now uses UID $next_uid; review files outside its home directory that still have UID 0"
-        ACCOUNT_RECORDS=$(local_account_records) || return 1
+        [[ "$name" != root && "$uid" == 0 ]] || continue
+        next_uid=$(next_available_account_uid) || { log "FAILED finding an available UID for $name"; restore_passwd_backup || return 1; return 1; }
+        if ! CP_VIPW_USERNAME="$name" CP_VIPW_UID="$next_uid" EDITOR="$editor" VISUAL="$editor" vipw; then
+            log "FAILED vipw correction for non-root UID-zero account $name; backup=$backup_dir"
+            restore_passwd_backup || return 1
+            return 1
+        fi
+        if ! python3 "$validator" --validate /etc/passwd "$name" "$next_uid"; then
+            log "FAILED validating /etc/passwd after correcting $name; restoring the pre-remediation backup"
+            restore_passwd_backup || return 1
+            return 1
+        fi
+        metadata_after=$(passwd_metadata) || {
+            log 'FAILED reading /etc/passwd metadata after vipw; restoring backup'
+            restore_passwd_backup || return 1
+            return 1
+        }
+        if [[ "$metadata_after" != "$metadata_before" ]]; then
+            log "FAILED: vipw changed /etc/passwd ownership or permissions (before=$metadata_before after=$metadata_after); restoring backup"
+            restore_passwd_backup || return 1
+            return 1
+        fi
+        log "CORRECTED UID-zero account: $name now uses available UID $next_uid via vipw; username, GID, home, shell, and group memberships were preserved; backup=$backup_dir"
+        ACCOUNT_RECORDS=$(local_account_records) || {
+            log 'FAILED rereading the account database after vipw; restoring backup'
+            restore_passwd_backup || return 1
+            return 1
+        }
     done <<< "$ACCOUNT_RECORDS"
+    if ! python3 "$validator" --validate-final /etc/passwd; then
+        log 'FAILED final validation: /etc/passwd is invalid or a non-root UID-zero account remains; restoring the pre-remediation backup'
+        restore_passwd_backup || return 1
+        return 1
+    fi
+    ACCOUNT_RECORDS=$(local_account_records) || return 1
 }
 
 load_authorized_accounts() {
@@ -70,7 +120,6 @@ load_authorized_accounts() {
     done
     ((real_admin)) || { log 'FAILED: list at least one authorized non-root administrator before generating or applying cleanup'; return 1; }
     AUTH_USERS[root]=1; AUTH_ADMINS[root]=1
-    reassign_authorized_uid_zero_users || return 1
     for name in "${!AUTH_USERS[@]}"; do
         awk -F: -v name="$name" '$1==name {found=1} END {exit !found}' <<< "$ACCOUNT_RECORDS" || {
             log "FAILED authorized account does not exist locally: $name"; return 1;
@@ -113,6 +162,7 @@ account_review() {
     local users="$SECOND_ROOT/log/unauth_users(2).txt" admins="$SECOND_ROOT/log/unauth_admins(2).txt" uid_zero="$SECOND_ROOT/log/uid_zero_users.txt"
     local name uid gid shell status tmp_users tmp_admins
     prepare_review_logs "$users" "$admins" "$uid_zero" || return 1
+    reassign_uid_zero_users || return 1
     load_authorized_accounts || return 1
     tmp_users=$(mktemp "$users.XXXXXX") || return 1
     tmp_admins=$(mktemp "$admins.XXXXXX") || return 1
@@ -135,7 +185,7 @@ account_review() {
     done <<< "$ACCOUNT_RECORDS"
     chmod 644 "$tmp_users" "$tmp_admins" "$tmp_uid_zero" || return 1
     mv "$tmp_users" "$users" && mv "$tmp_admins" "$admins" && mv "$tmp_uid_zero" "$uid_zero" || return 1
-    log "AUDIT complete: review $users and $admins, then run main/run_all_2.sh; authorized non-root UID-zero accounts were reassigned automatically when present"
+    log "AUDIT complete: review $users and $admins, then run main/run_all_2.sh; all non-root UID-zero accounts were reassigned automatically when present"
 }
 
 load_review_candidates() {
@@ -229,6 +279,7 @@ revoke_local_doas() {
 account_cleanup() {
     local user uid status=0
     declare -gA DELETE_USERS=() REVOKE_ADMINS=()
+    reassign_uid_zero_users || return 1
     load_authorized_accounts || return 1
     load_review_candidates "$SECOND_ROOT/log/unauth_users(2).txt" users || return 1
     load_review_candidates "$SECOND_ROOT/log/unauth_admins(2).txt" admins || return 1

@@ -25,7 +25,7 @@
   <section class="panel distribution-panel" aria-labelledby="distribution-title">
     <div class="section-heading"><div><h2 id="distribution-title">Distribution</h2></div><p>Choose auto or the distribution installed on this machine.</p></div>
     <div class="distribution-choices" role="group" aria-label="Choose distribution">
-      {% for distro in ['auto', 'ubuntu', 'debian', 'mint', 'freebsd'] %}<form method="post" action="{{ url_for('set_distribution') }}"><input type="hidden" name="distribution" value="{{ distro }}"><button class="button {% if selected_distribution == distro %}primary{% else %}secondary{% endif %}" type="submit" {% if selected_distribution == distro %}aria-pressed="true"{% else %}aria-pressed="false"{% endif %}>{{ distro|title }}</button></form>{% endfor %}
+      {% for distro in ['auto', 'ubuntu', 'debian', 'mint'] %}<form method="post" action="{{ url_for('set_distribution') }}"><input type="hidden" name="distribution" value="{{ distro }}"><button class="button {% if selected_distribution == distro %}primary{% else %}secondary{% endif %}" type="submit" {% if selected_distribution == distro %}aria-pressed="true"{% else %}aria-pressed="false"{% endif %}>{{ distro|title }}</button></form>{% endfor %}
     </div>
   </section>
 

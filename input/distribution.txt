@@ -4,4 +4,3 @@ auto
 # ubuntu
 # debian
 # mint
-# freebsd
