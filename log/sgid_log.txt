@@ -1,1 +1,35 @@
-SGID audit has not run yet.
+Compare Permissions: sgid
+
+Unexpected entries:
+[unexpected] /etc/chatscripts	2750
+[unexpected] /etc/ppp/peers	2750
+[unexpected] /home/dtargaryen/.local/share/cyberpatriot/config-backups/20261127T053843Z-1795757921254-13ad6dfe-659a5e/files/etc/chatscripts	2750
+[unexpected] /home/dtargaryen/.local/share/cyberpatriot/config-backups/20261127T053843Z-1795757921254-13ad6dfe-659a5e/files/etc/ppp/peers	2750
+[unexpected] /root/.local/share/cyberpatriot/config-backups/20261128T201537Z-1795896936528-05b1563a-5-6b193d/files/etc/chatscripts	2750
+[unexpected] /root/.local/share/cyberpatriot/config-backups/20261128T201537Z-1795896936528-05b1563a-5-6b193d/files/etc/ppp/peers	2750
+[unexpected] /usr/bin/chage	2755
+[unexpected] /usr/bin/crontab	2755
+[unexpected] /usr/bin/dotlockfile	2755
+[unexpected] /usr/bin/expiry	2755
+[unexpected] /usr/bin/plocate	2755
+[unexpected] /usr/bin/ssh-agent	2755
+[unexpected] /usr/bin/wall	2755
+[unexpected] /usr/bin/write	2755
+[unexpected] /usr/lib/x86_64-linux-gnu/utempter/utempter	2755
+[unexpected] /usr/lib/xorg/Xorg.wrap	6755
+[unexpected] /usr/local/share/fonts	2775
+[unexpected] /usr/sbin/unix_chkpwd	2755
+[unexpected] /usr/share/ppd/custom	3775
+[unexpected] /var/backups/cyberpatriot/20261127T045628Z.5bd8iV/files/etc/chatscripts	2750
+[unexpected] /var/backups/cyberpatriot/20261127T045628Z.5bd8iV/files/etc/ppp/peers	2750
+[unexpected] /var/local	2775
+[unexpected] /var/log/journal	2755
+[unexpected] /var/log/journal/9dfa84cf1d0f44f39c4225fe8c46b7eb	2755
+[unexpected] /var/mail	2775
+
+Missing or changed expected entries:
+(none)
+
+Errors:
+[error] cannot inspect /home/dtargaryen/.cache/doc: [Errno 13] Permission denied: '/home/dtargaryen/.cache/doc'
+[error] cannot inspect /home/dtargaryen/.cache/gvfs: [Errno 13] Permission denied: '/home/dtargaryen/.cache/gvfs'
