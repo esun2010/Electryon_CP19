@@ -2,6 +2,29 @@
 # Shared permission ceilings: preserve stricter read/execute permissions.
 # Keep existing groups unless a trusted account-database group is specified.
 # Source logging.sh first. Do not traverse symlinks inside a protected tree.
+audit_chown() {
+    local spec="$1" path="$2" owner group current
+    [[ "$spec" == *:* && -n "${spec%%:*}" && -n "${spec#*:}" && "${spec#*:}" != *:* ]] || {
+        log "FAILED invalid ownership rule for $path: $spec"; return 1;
+    }
+    owner=${spec%%:*}
+    group=${spec#*:}
+    [[ ! -L "$path" ]] || { log "SKIPPED symbolic link ownership target: $path"; return 0; }
+    [[ -e "$path" ]] || { log "SKIPPED absent ownership target: $path"; return 0; }
+    [[ -f "$path" || -d "$path" ]] || { log "FAILED unexpected ownership target type: $path"; return 1; }
+    current=$(stat -c '%U:%G' -- "$path") || return 1
+    [[ "$current" == "$spec" ]] && return 0
+    # Preserve file contents before changing ownership. For directories, log
+    # the old owner and group without copying potentially large private trees.
+    if [[ -f "$path" ]]; then backup_system_paths "$path" || return 1; fi
+    if chown -- "$spec" "$path"; then
+        log "CHANGED ownership: $path: $current -> $spec"
+    else
+        log "FAILED changing ownership: $path: $current -> $spec"
+        return 1
+    fi
+}
+
 secure_path() {
     local path="$1" ceiling="$2" owner="${3:-root}" group="${4:-}"
     local old new current current_group ownership required=0600
