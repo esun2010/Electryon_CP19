@@ -47,7 +47,7 @@ TASKS = [
     {"id": "per", "name": "File Permissions", "script": "config/file_permissions.sh", "configs": ["/etc", "/usr/local/etc", "/usr/lib/systemd/system", "/usr/share/ca-certificates", "/etc/pki", "/usr/local/share/ca-certificates", "/lib/security", "/lib64/security", "/usr/lib/security", "/usr/lib64/security", "/boot/grub/grub.cfg", "/boot/grub2/grub.cfg", "/boot/efi/EFI/ubuntu/grub.cfg", "/boot/efi/EFI/centos/grub.cfg", "/boot/efi/EFI/redhat/grub.cfg", "/boot/loader/entries", "/etc/rc.d"]},
     {"id": "cpkg", "name": "Package Comparison", "script": "compare/compare_pkgs.sh", "logs": ["log/pkgs_log.txt"]},
     {"id": "cperm", "name": "Compare Permissions", "scripts": [
-        {"name": "World-Writable Files and Directories", "script": "compare/compare_world_writable.sh", "logs": ["compare/permissions/unsafe_world_writable.txt", "log/world_writable_log.txt"], "configs": ["compare/permissions/safe_world_writable.txt"]},
+        {"name": "World-Writable Files and Directories", "script": "compare/compare_world_writable.sh", "logs": ["log/world_writable_log.txt"], "configs": ["compare/permissions/safe_world_writable.txt"]},
         {"name": "SUID Files", "script": "compare/compare_suid.sh", "logs": ["compare/permissions/unsafe_suid.txt", "log/suid_log.txt"], "configs": ["compare/permissions/safe_suid.txt"]},
         {"name": "SGID Files and Directories", "script": "compare/compare_sgid.sh", "logs": ["compare/permissions/unsafe_sgid.txt", "log/sgid_log.txt"], "configs": ["compare/permissions/safe_sgid.txt"]},
         {"name": "Non-Root Ownership", "script": "compare/compare_ownership.sh", "logs": ["compare/permissions/unsafe_ownership.txt", "log/ownership_log.txt"], "configs": ["compare/permissions/safe_ownership.txt"]},

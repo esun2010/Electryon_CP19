@@ -11,6 +11,7 @@
   --running: #b47a17;
 }
 * { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
 body { margin: 0; min-height: 100vh; background: var(--surface); color: var(--text); font: 15px/1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 a { color: var(--text); }
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 15px max(22px, calc((100vw - 1120px)/2)); border-bottom: 1px solid rgba(255,255,255,.55); background: var(--surface); }
@@ -64,6 +65,8 @@ h1 { margin: 0 0 4px; font-size: clamp(1.45rem, 3vw, 2rem); }
 .input-list { display: grid; gap: 4px; }
 .script-order-list { margin: 0 0 14px; padding-left: 1.6rem; columns: 2; }
 .script-order-list li { break-inside: avoid; padding: 2px 0; }
+.script-order-list a { font-weight: 600; text-underline-offset: 3px; }
+.script-panel { scroll-margin-top: 16px; }
 .script-panel[hidden] { display: none; }
 .script-title-row { display: flex; align-items: center; gap: 12px; }
 .script-title-row .section-heading { flex: 1; margin-bottom: 8px; }
@@ -128,4 +131,5 @@ textarea:focus { border-color: white; box-shadow: 0 0 0 2px rgba(255,255,255,.13
 .dot.extra{background:#35b85a}.extra-placeholder{padding:10px;color:var(--muted);font-style:italic}
 .service-picker{margin-bottom:12px}.service-picker h2{margin-top:0}.service-picker-buttons{display:flex;flex-wrap:wrap;gap:8px}
 .baseline-file-list{margin-top:12px}.baseline-file-list textarea{box-sizing:border-box;min-height:220px;height:auto;white-space:pre;overflow:auto;font:13px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
+.current-file-heading{display:flex;align-items:center;gap:7px}.current-file-heading h3{margin:4px 0}.copy-current-button{min-height:23px;padding:2px 7px;font-size:.72rem;line-height:1.1}
 .baseline-toolbar{flex-wrap:wrap}.tree-directory-row{display:flex;align-items:flex-start;gap:6px}.tree-directory-row>details{flex:1;min-width:0}.tree-row .tree-hide-button,.tree-directory-row>.tree-hide-button{background:transparent;border:1px solid var(--border);border-radius:5px;color:var(--muted);font:inherit;font-size:.78rem;padding:2px 6px;cursor:pointer}.tree-row .tree-hide-button:hover,.tree-directory-row>.tree-hide-button:hover{color:var(--text);border-color:var(--text)}

@@ -25,6 +25,7 @@ const editor = document.querySelector('#current');
 const save = document.querySelector('#save');
 const edit = document.querySelector('#edit');
 const meld = document.querySelector('#meld');
+const copyCurrentButton = document.querySelector('#copy-current');
 const meldPath = document.querySelector('#meld-path');
 const notice = document.querySelector('#notice');
 const hideSameButton = document.querySelector('#hide-same');
@@ -39,6 +40,8 @@ let selectedSame = false;
 let selectedExtra = false;
 let digest = null;
 let editing = false;
+let currentFileContent = '';
+const openDirectories = new Set();
 const preferenceScope = area === 'serv' ? `${area}-${service}` : area;
 const hideSameStorageKey = `cyberpatriot-baseline-${preferenceScope}-hide-same`;
 const showExtrasStorageKey = `cyberpatriot-baseline-${preferenceScope}-show-extras`;
@@ -48,7 +51,10 @@ let showExtras = true;
 let manuallyHiddenPaths = new Set();
 let initialMessage = notice.dataset.initialMessage || '';
 
-try { hideSame = localStorage.getItem(hideSameStorageKey) === 'true'; } catch (_) { /* Keep the default visible if storage is unavailable. */ }
+try {
+  const savedHideSame = localStorage.getItem(hideSameStorageKey);
+  hideSame = savedHideSame === null ? true : savedHideSame === 'true';
+} catch (_) { hideSame = true; }
 try {
   const savedShowExtras = localStorage.getItem(showExtrasStorageKey);
   showExtras = savedShowExtras === null ? true : savedShowExtras === 'true';
@@ -146,6 +152,12 @@ function addTree(nodes, parent) {
     if (node.extra && !showExtras) continue;
     if (node.kind === 'dir') {
       const details = document.createElement('details');
+      details.dataset.path = node.path;
+      details.open = openDirectories.has(node.path);
+      details.addEventListener('toggle', () => {
+        if (details.open) openDirectories.add(node.path);
+        else openDirectories.delete(node.path);
+      });
       const summary = document.createElement('summary');
       const children = document.createElement('div');
       summary.textContent = `📁 ${node.name}`;
@@ -231,11 +243,13 @@ function clearSelection() {
   left.replaceChildren();
   right.replaceChildren();
   editor.value = '';
+  currentFileContent = '';
   editor.hidden = true;
   right.hidden = false;
   edit.disabled = true;
   save.disabled = true;
   meld.disabled = true;
+  copyCurrentButton.disabled = true;
 }
 
 async function openFile(path) {
@@ -248,6 +262,7 @@ async function openFile(path) {
     selectedExtra = false;
     digest = data.digest;
     editing = false;
+    currentFileContent = data.current;
     baselinePaneTitle.textContent = 'Safe baseline';
     document.querySelector('#selected').textContent = data.vm_path || vmPath(path);
     document.querySelector('#missing').textContent = data.unreadable
@@ -261,6 +276,7 @@ async function openFile(path) {
     edit.textContent = 'Edit';
     save.disabled = data.link || data.unreadable || data.binary;
     meld.disabled = data.link || data.unreadable || data.missing;
+    copyCurrentButton.disabled = data.unreadable || data.missing || data.binary;
     meldPath.value = path;
   } catch (error) {
     notice.textContent = error.message;
@@ -300,6 +316,7 @@ async function openExtraFile(path) {
     selectedExtra = true;
     digest = data.digest;
     editing = false;
+    currentFileContent = data.current;
     baselinePaneTitle.textContent = 'Not in baseline';
     document.querySelector('#selected').textContent = data.vm_path || vmPath(path);
     document.querySelector('#missing').textContent = data.unreadable
@@ -312,6 +329,7 @@ async function openExtraFile(path) {
     edit.textContent = 'Edit';
     save.disabled = true;
     meld.disabled = true;
+    copyCurrentButton.disabled = data.unreadable;
     meldPath.value = '';
   } catch (error) {
     notice.textContent = error.message;
@@ -348,6 +366,23 @@ copyFileListButton.addEventListener('click', async () => {
     fileList.focus();
     fileList.select();
     notice.textContent = 'Select and copy the file list.';
+  }
+});
+copyCurrentButton.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(currentFileContent);
+    notice.textContent = 'Current VM file copied.';
+  } catch (_) {
+    const temporary = document.createElement('textarea');
+    temporary.value = currentFileContent;
+    temporary.setAttribute('readonly', '');
+    temporary.style.position = 'fixed';
+    temporary.style.opacity = '0';
+    document.body.append(temporary);
+    temporary.select();
+    const copied = document.execCommand('copy');
+    temporary.remove();
+    notice.textContent = copied ? 'Current VM file copied.' : 'Could not copy the current VM file.';
   }
 });
 edit.addEventListener('click', () => {

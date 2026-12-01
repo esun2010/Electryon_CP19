@@ -42,7 +42,7 @@ for file in /etc/pam.d/common-auth /etc/pam.d/common-account /etc/pam.d/common-p
         log "FAILED: unsafe PAM stack path cannot be replaced automatically: $file"; exit 1
     fi
 done
-# Preserve custom stacks: never pass --force to pam-auth-update.
+# Preserve custom stacks in the snapshot before invoking pam-auth-update.
 if ! dpkg-query -W -f='${Status}' libpam-pwquality 2>/dev/null | grep -qx 'install ok installed'; then
     apt-get update
     backup_package_configuration
@@ -143,15 +143,13 @@ done
 backup_system_paths /etc/pam.d /var/lib/pam
 pam_backup=$SYSTEM_BACKUP_DIR
 update_error=0
-update_output=$(pam-auth-update --enable pwquality cyberpatriot-faillock-preauth cyberpatriot-faillock-authfail 2>&1) || update_error=$?
+# Local edits to common-* can make pam-auth-update ask an override question.
+# This script has already saved the full pre-change stacks and validates the
+# generated policy before restoring/preserving the original stack files, so
+# force the profile merge here to prevent an unattended run from waiting for
+# terminal input.
+update_output=$(DEBIAN_FRONTEND=noninteractive pam-auth-update --force --enable pwquality cyberpatriot-faillock-preauth cyberpatriot-faillock-authfail 2>&1) || update_error=$?
 if [[ -n "$update_output" ]]; then log "pam-auth-update: $update_output"; fi
-if ((update_error)) && grep -Eiq '(manual(ly)?|modified|local changes|--force)' <<< "$update_output"; then
-    # The full PAM snapshot above makes a forced rewrite recoverable.
-    if [[ -d "$pam_backup/files/etc/pam.d" ]] && pam-auth-update --force --enable pwquality cyberpatriot-faillock-preauth cyberpatriot-faillock-authfail; then
-        update_error=0
-        log 'RETRIED PAM profile update with --force after preserving the pre-change snapshot'
-    fi
-fi
 if ((update_error)) || ! awk -f "$SCRIPT_DIR/check_pam_policy.awk" /etc/pam.d/common-auth /etc/pam.d/common-account /etc/pam.d/common-password; then
     # A refused or partial update must not leave newly generated login stacks active.
     for file in "$pam_backup/files/etc/pam.d"/common-*; do

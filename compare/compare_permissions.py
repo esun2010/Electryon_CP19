@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import pwd
+import re
 import stat
 import sys
 from pathlib import Path
@@ -36,7 +38,7 @@ def metadata(category: str, info: os.stat_result) -> str | None:
     return None
 
 
-def load_baseline(path: Path, errors: list[str]) -> dict[str, str]:
+def load_baseline(path: Path, category: str, errors: list[str]) -> dict[str, str]:
     expected: dict[str, str] = {}
     try:
         rows = path.read_text(encoding="utf-8").splitlines()
@@ -52,10 +54,74 @@ def load_baseline(path: Path, errors: list[str]) -> dict[str, str]:
             errors.append(f"invalid baseline row {path}:{number}; expected absolute-path<TAB>metadata")
             continue
         key, value = normalized(fields[0]), fields[1].strip()
+        if category == "ownership":
+            if not re.fullmatch(r"[0-9]+:[0-9]+", value):
+                errors.append(f"invalid ownership metadata {path}:{number}; expected uid:gid")
+                continue
+            uid, gid = (int(part) for part in value.split(":"))
+            value = f"{uid}:{gid}"
+        else:
+            if not re.fullmatch(r"[0-7]{3,4}", value):
+                errors.append(f"invalid mode metadata {path}:{number}; expected octal mode")
+                continue
+            value = f"{int(value, 8):04o}"
         if key in expected:
             errors.append(f"duplicate baseline path {key} at {path}:{number}")
         expected[key] = value
     return expected
+
+
+def dashboard_user_home() -> str | None:
+    """Find the interactive user even when Flask itself runs with uid 0."""
+    account = None
+    for variable in ("SUDO_UID", "PKEXEC_UID"):
+        raw_uid = os.environ.get(variable, "")
+        if raw_uid.isdigit():
+            try:
+                account = pwd.getpwuid(int(raw_uid))
+                break
+            except KeyError:
+                pass
+    if account is None:
+        for variable in ("SUDO_USER", "PKEXEC_USER"):
+            name = os.environ.get(variable, "")
+            if name:
+                try:
+                    account = pwd.getpwnam(name)
+                    break
+                except KeyError:
+                    pass
+    if account is None and os.geteuid() != 0:
+        try:
+            account = pwd.getpwuid(os.getuid())
+        except KeyError:
+            pass
+    if account is None:
+        try:
+            repo_owner = ROOT.stat().st_uid
+            if repo_owner != 0:
+                account = pwd.getpwuid(repo_owner)
+        except (OSError, KeyError):
+            pass
+    home = account.pw_dir if account is not None else ""
+    if not home or not os.path.isabs(home) or normalized(home) == "/":
+        return None
+    return normalized(home)
+
+
+def excluded_paths(category: str) -> set[str]:
+    paths = set(EXCLUDED)
+    if category == "ownership":
+        paths.add("/var")
+        user_home = dashboard_user_home()
+        if user_home:
+            paths.add(user_home)
+    return paths
+
+
+def path_is_excluded(path: str, excluded: set[str]) -> bool:
+    candidate = normalized(path)
+    return any(candidate == root or candidate.startswith(root.rstrip("/") + "/") for root in excluded)
 
 
 def scan(category: str) -> tuple[dict[str, str], list[str]]:
@@ -66,7 +132,11 @@ def scan(category: str) -> tuple[dict[str, str], list[str]]:
     except OSError as exc:
         return found, [f"cannot stat scan root /: {exc}"]
 
+    excluded = excluded_paths(category)
+
     def inspect(path: str) -> None:
+        if path_is_excluded(path, excluded):
+            return
         try:
             info = os.lstat(path)
         except OSError as exc:
@@ -89,7 +159,7 @@ def scan(category: str) -> tuple[dict[str, str], list[str]]:
         kept: list[str] = []
         for name in dirs:
             child = os.path.join(current, name)
-            if normalized(child) in EXCLUDED:
+            if path_is_excluded(child, excluded):
                 continue
             try:
                 info = os.lstat(child)
@@ -114,7 +184,9 @@ def run(category: str) -> int:
     inventory_path = BASE / inventory_name
     log_path = ROOT / "log" / log_name
     errors: list[str] = []
-    expected = load_baseline(baseline_path, errors)
+    expected = load_baseline(baseline_path, category, errors)
+    ignored = excluded_paths(category)
+    expected = {path: value for path, value in expected.items() if not path_is_excluded(path, ignored)}
     found, scan_errors = scan(category)
     errors.extend(scan_errors)
     BASE.mkdir(parents=True, exist_ok=True)

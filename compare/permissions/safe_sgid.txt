@@ -1,2 +1,27 @@
 # One approved absolute path<TAB>expected permission mode (octal).
 # Add reviewed system SGID files and directories here after inspecting the target machine.
+
+/root/.local/share/cyberpatriot/config-backups/20261127T225121Z-1795819880419-602a03e1-5-3c6a46/files/etc/chatscripts	2750
+/root/.local/share/cyberpatriot/config-backups/20261127T225121Z-1795819880419-602a03e1-5-3c6a46/files/etc/ppp/peers	2750
+/root/.local/share/cyberpatriot/config-backups/20261128T034723Z-1795837643042-dcdd80ca-fe3def/files/etc/chatscripts	2750
+/root/.local/share/cyberpatriot/config-backups/20261128T034723Z-1795837643042-dcdd80ca-fe3def/files/etc/ppp/peers	2750
+/root/.local/share/cyberpatriot/config-backups/20261201T051242Z-1796101962151-03d987f6-38f0cb/files/etc/chatscripts	2750
+/root/.local/share/cyberpatriot/config-backups/20261201T051242Z-1796101962151-03d987f6-38f0cb/files/etc/ppp/peers	2750
+/usr/bin/chage	2755
+/usr/bin/crontab	2755
+/usr/bin/expiry	2755
+/usr/bin/plocate	2755
+/usr/bin/ssh-agent	2755
+/usr/lib/xorg/Xorg.wrap	6755
+/usr/libexec/camel-lock-helper-1.2	2755
+/usr/local/share/fonts	2775
+/usr/sbin/pam_extrausers_chkpwd	2755
+/usr/sbin/unix_chkpwd	2755
+/usr/share/ppd/custom	3775
+/var/backups/cyberpatriot/20261127T222954Z.UaGpJi/files/etc/chatscripts	2750
+/var/backups/cyberpatriot/20261127T222954Z.UaGpJi/files/etc/ppp/peers	2750
+/var/local	2775
+/var/log/journal	2755
+/var/log/journal/64a659b2cfa04c3cb70182b85ecf4dae	2755
+/var/log/mysql	2750
+/var/mail	2775

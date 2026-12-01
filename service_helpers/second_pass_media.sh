@@ -22,8 +22,14 @@ media_review() {
            -o -path /usr -o -path /lib -o -path /lib64 -o -path /opt -o -path /var/lib -o -path /snap -o -path /boot -o -path /etc \
            -o -path /var/backups -o -path "${CP_BACKUP_ROOT:-/var/backups/cyberpatriot}" -o -path /var/db/cyberpatriot -o -name .zfs \) -prune -o \
         -type f \( -iname '*.mp3' -o -iname '*.flac' -o -iname '*.m4a' -o -iname '*.ogg' \
-            -o -iname '*.mov' -o -iname '*.mp4' -o -iname '*.avi' -o -iname '*.mpg' \
-            -o -iname '*.mpeg' -o -iname '*.flv' -o -iname '*.zip' \
+            -o -iname '*.wav' -o -iname '*.wma' -o -iname '*.aac' -o -iname '*.aif' -o -iname '*.aiff' \
+            -o -iname '*.au' -o -iname '*.snd' -o -iname '*.mid' -o -iname '*.midi' -o -iname '*.mp2' \
+            -o -iname '*.mpa' -o -iname '*.mpega' -o -iname '*.opus' -o -iname '*.ra' -o -iname '*.ram' \
+            -o -iname '*.mov' -o -iname '*.mp4' -o -iname '*.avi' -o -iname '*.mpg' -o -iname '*.mpeg' \
+            -o -iname '*.flv' -o -iname '*.wmv' -o -iname '*.asf' -o -iname '*.asx' -o -iname '*.wax' \
+            -o -iname '*.wmx' -o -iname '*.mkv' -o -iname '*.webm' -o -iname '*.m4v' -o -iname '*.3gp' \
+            -o -iname '*.vob' -o -iname '*.rm' -o -iname '*.rv' -o -iname '*.qt' -o -iname '*.swf' \
+            -o -iname '*.fli' -o -iname '*.flc' -o -iname '*.movie' -o -iname '*.mv' -o -iname '*.zip' \
             \) -print0 > "$inventory"; then
         rm -f "$inventory"; log 'FAILED media inventory; previous review log retained'; return 1
     fi
@@ -55,7 +61,10 @@ media_cleanup() {
         [[ "$signature" =~ ^[0-9]+:[0-9]+:[0-9]+:[0-9]+:[0-9]+$ && "$path" == /* && "$path" != *$'\r'* ]] || return 1
         case "$path" in /proc/*|/sys/*|/dev/*|/run/*|/usr/*|/lib/*|/lib64/*|/opt/*|/var/lib/*|/snap/*|/boot/*|/etc/*|/var/backups/*|/var/db/cyberpatriot/*) log "FAILED protected media path: $path"; return 1;; esac
         [[ "$path" != "${CP_BACKUP_ROOT:-/var/backups/cyberpatriot}/"* ]] || { log 'FAILED media is inside the backup directory'; return 1; }
-        case "${path,,}" in *.mp3|*.flac|*.m4a|*.ogg|*.mov|*.mp4|*.avi|*.mpg|*.mpeg|*.flv|*.zip) ;; *) return 1;; esac
+        case "${path,,}" in
+            *.mp3|*.flac|*.m4a|*.ogg|*.wav|*.wma|*.aac|*.aif|*.aiff|*.au|*.snd|*.mid|*.midi|*.mp2|*.mpa|*.mpega|*.opus|*.ra|*.ram|\
+            *.mov|*.mp4|*.avi|*.mpg|*.mpeg|*.flv|*.wmv|*.asf|*.asx|*.wax|*.wmx|*.mkv|*.webm|*.m4v|*.3gp|*.vob|*.rm|*.rv|*.qt|*.swf|*.fli|*.flc|*.movie|*.mv|*.zip) ;; *) return 1;;
+        esac
         if [[ ! -e "$path" && ! -L "$path" ]]; then log "ALREADY ABSENT: $path"; continue; fi
         resolved=$(realpath "$path") || return 1
         [[ "$resolved" == "$path" && ! -L "$path" && -f "$path" ]] || { log "FAILED changed/linked path: $path"; return 1; }

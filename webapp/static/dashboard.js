@@ -9,12 +9,18 @@
     const add = (kind, path) => {
       const link = document.createElement("a");
       link.className = "button file-button";
-      link.textContent = `${kind}: ${path}`;
+      const isRunLog = kind === "Log" && path.startsWith("log/webapp-runs/");
+      const displayName = isRunLog
+        ? (path.endsWith("-errors.log") ? "log/run-errors" : "log/run-log")
+        : `${kind}: ${path}`;
+      link.textContent = displayName;
       link.href = "/view?path=" + encodeURIComponent(path);
       container.appendChild(link);
     };
     (files.logs || []).forEach((path) => add("Log", path));
-    (files.configs || []).forEach((path) => add("Config", path));
+    if (row.dataset.hideConfigs !== "true") {
+      (files.configs || []).forEach((path) => add("Config", path));
+    }
   }
 
   function renderReview(row, data) {
@@ -133,6 +139,15 @@
       hidden = !hidden;
       try { localStorage.setItem(key, String(hidden)); } catch (_) { /* Current-page toggle still works. */ }
       applyVisibility(hidden);
+    });
+  });
+
+  document.querySelectorAll("[data-script-jump]").forEach((link) => {
+    link.addEventListener("click", () => {
+      const id = link.dataset.scriptJump;
+      const content = document.querySelector(`[data-script-content="${CSS.escape(id)}"]`);
+      const toggle = document.querySelector(`[data-script-visibility="${CSS.escape(id)}"]`);
+      if (content?.hidden) toggle?.click();
     });
   });
 
