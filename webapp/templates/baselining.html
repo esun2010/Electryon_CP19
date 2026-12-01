@@ -1,10 +1,21 @@
 {% extends "base.html" %}
 {% block title %}{{ page_title }}{% endblock %}
 {% block body %}
-<div class="page-heading" id="baseline-page" data-area="{{ area }}" data-vm-root="{{ vm_root }}">
+<div class="page-heading" id="baseline-page" data-area="{{ area }}" data-vm-root="{{ vm_root }}" data-service="{{ service|default('', true) }}">
   <h1>{{ page_title }}</h1>
-  {% if area == 'bin' %}<p>{{ distribution|title }} collected binaries compared with their current files on this VM.</p>{% else %}<p>{{ distribution|title }} trusted configuration compared with this VM's /etc.</p>{% endif %}
+  {% if area == 'bin' %}<p>{{ distribution|title }} collected binaries compared with their current files on this VM.</p>{% elif area == 'serv' %}<p>Select a service to compare and baseline its configuration files on this VM.</p>{% else %}<p>{{ distribution|title }} trusted configuration compared with this VM's /etc.</p>{% endif %}
 </div>
+{% if area == 'serv' %}
+<section class="panel service-picker">
+  <h2>Choose a service</h2>
+  <div class="service-picker-buttons">
+    {% for item in services %}
+    <a class="button {{ 'primary' if service == item else 'secondary' }}" href="{{ url_for('baseline_serv', service=item) }}" {% if service == item %}aria-current="page"{% endif %}>{{ {'apache2': 'Apache', 'ssh': 'SSH', 'samba': 'Samba', 'ftp': 'FTP', 'mariadb': 'MariaDB', 'sql': 'MySQL / SQL', 'nginx': 'Nginx', 'ufw': 'UFW'}[item] }}</a>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+{% if area != 'serv' or service %}
 <div class="baseline-toolbar">
   <button class="button secondary" id="refresh" type="button">Refresh</button>
   <button class="button secondary" id="hide-same" type="button" aria-pressed="false">Hide same</button>
@@ -15,7 +26,7 @@
 </div>
 <div class="baseline-layout">
   <aside class="baseline-tree panel">
-    <h2>{% if area == 'bin' %}Collected binaries{% else %}Configuration{% endif %}</h2>
+    <h2>{% if area == 'bin' %}Collected binaries{% elif area == 'serv' %}{{ service|title }} configuration{% else %}Configuration{% endif %}</h2>
     <div id="tree"></div>
   </aside>
   <section class="baseline-work panel">
@@ -30,6 +41,7 @@
         <form id="meld-form" method="post" action="{{ url_for('baseline_meld') }}">
           <input id="meld-path" type="hidden" name="path">
           <input type="hidden" name="area" value="{{ area }}">
+          {% if area == 'serv' %}<input type="hidden" name="service" value="{{ service }}">{% endif %}
           <button class="button secondary" id="meld" type="submit" disabled>Open in Meld</button>
         </form>
       </div>
@@ -47,5 +59,13 @@
     </div>
   </section>
 </div>
+<section class="panel baseline-file-list" aria-labelledby="file-list-heading">
+  <div class="section-heading">
+    <div><h2 id="file-list-heading">Modified, extra, and missing files</h2><p>Copyable paths for the current baseline view.</p></div>
+    <button class="button secondary" id="copy-file-list" type="button">Copy list</button>
+  </div>
+  <textarea id="file-list" readonly rows="12" aria-label="Modified, extra, and missing file paths">Loading file list…</textarea>
+</section>
+{% endif %}
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='baseline.js') }}"></script>{% endblock %}
+{% block scripts %}{% if area != 'serv' or service %}<script src="{{ url_for('static', filename='baseline.js') }}"></script>{% endif %}{% endblock %}

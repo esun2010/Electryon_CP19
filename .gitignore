@@ -6,6 +6,7 @@
 # Generated second-pass reports and dashboard transcripts
 /log/*(2).txt
 /main/all_logs(2).txt
+/config/all_logs.txt
 /log/webapp-runs/
 
 # Generated package/service comparison inventories and findings

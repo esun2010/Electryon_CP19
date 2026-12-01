@@ -2,8 +2,23 @@ const tree = document.querySelector('#tree');
 const baselinePage = document.querySelector('#baseline-page');
 const area = baselinePage.dataset.area;
 const vmRoot = baselinePage.dataset.vmRoot;
-const areaQuery = `area=${encodeURIComponent(area)}`;
-const vmPath = (path) => vmRoot === '/' ? `/${path}` : `${vmRoot}/${path}`;
+const service = baselinePage.dataset.service || '';
+const areaQuery = `area=${encodeURIComponent(area)}${service ? `&service=${encodeURIComponent(service)}` : ''}`;
+const serviceVmPath = (path) => {
+  const mappings = {
+    apache2: ['', '/etc/apache2/'], nginx: ['', '/etc/nginx/'], mariadb: ['', '/etc/mysql/'], sql: ['', '/etc/mysql/'],
+    ssh: [['default/', '/etc/default/'], ['pam.d/', '/etc/pam.d/'], ['', '/etc/ssh/']],
+    samba: [['default/', '/etc/default/'], ['pam.d/', '/etc/pam.d/'], ['logrotate.d/', '/etc/logrotate.d/'], ['', '/etc/samba/']],
+    ftp: [['default/', '/etc/default/'], ['pam.d/', '/etc/pam.d/'], ['logrotate.d/', '/etc/logrotate.d/'], ['', '/etc/']],
+    ufw: [['default/', '/etc/default/'], ['logrotate.d/', '/etc/logrotate.d/'], ['lib/ufw/', '/lib/ufw/'], ['usr/lib/ufw/', '/usr/lib/ufw/'], ['', '/etc/ufw/']],
+  };
+  const mapping = mappings[service];
+  if (!mapping) return path;
+  if (typeof mapping[0] === 'string') return `${mapping[1]}${path}`;
+  const match = mapping.find(([prefix]) => prefix === '' || path.startsWith(prefix));
+  return match ? `${match[1]}${path.slice(match[0].length)}` : path;
+};
+const vmPath = (path) => area === 'serv' ? serviceVmPath(path) : (vmRoot === '/' ? `/${path}` : `${vmRoot}/${path}`);
 const left = document.querySelector('#left-lines');
 const right = document.querySelector('#right-view');
 const editor = document.querySelector('#current');
@@ -16,15 +31,18 @@ const hideSameButton = document.querySelector('#hide-same');
 const showExtrasButton = document.querySelector('#show-extras');
 const reshowHiddenButton = document.querySelector('#reshow-hidden');
 const baselinePaneTitle = document.querySelector('#baseline-pane-title');
+const fileList = document.querySelector('#file-list');
+const copyFileListButton = document.querySelector('#copy-file-list');
 
 let selected = null;
 let selectedSame = false;
 let selectedExtra = false;
 let digest = null;
 let editing = false;
-const hideSameStorageKey = `cyberpatriot-baseline-${area}-hide-same`;
-const showExtrasStorageKey = `cyberpatriot-baseline-${area}-show-extras`;
-const hiddenPathsStorageKey = `cyberpatriot-baseline-${area}-hidden-paths`;
+const preferenceScope = area === 'serv' ? `${area}-${service}` : area;
+const hideSameStorageKey = `cyberpatriot-baseline-${preferenceScope}-hide-same`;
+const showExtrasStorageKey = `cyberpatriot-baseline-${preferenceScope}-show-extras`;
+const hiddenPathsStorageKey = `cyberpatriot-baseline-${preferenceScope}-hidden-paths`;
 let hideSame = false;
 let showExtras = true;
 let manuallyHiddenPaths = new Set();
@@ -62,6 +80,36 @@ function isManuallyHidden(path) {
 function persistHiddenPaths() {
   try { localStorage.setItem(hiddenPathsStorageKey, JSON.stringify([...manuallyHiddenPaths])); } catch (_) { /* Current-page hiding still works. */ }
   updateReshowButton();
+}
+
+function updateFileList(nodes) {
+  const grouped = {modified: [], extra: [], missing: []};
+  const visit = (items) => {
+    for (const node of items || []) {
+      if (node.kind === 'dir') {
+        visit(node.children);
+      } else if (node.extra) {
+        grouped.extra.push(vmPath(node.path));
+      } else {
+        for (const status of node.statuses || []) {
+          if (status === 'modified') grouped.modified.push(vmPath(node.path));
+          if (status === 'missing') grouped.missing.push(vmPath(node.path));
+        }
+      }
+    }
+  };
+  visit(nodes);
+  for (const paths of Object.values(grouped)) paths.sort((a, b) => a.localeCompare(b));
+  fileList.value = [
+    `Modified files (${grouped.modified.length})`,
+    ...(grouped.modified.length ? grouped.modified : ['(none)']),
+    '',
+    `Extra files (${grouped.extra.length})`,
+    ...(grouped.extra.length ? grouped.extra : ['(none)']),
+    '',
+    `Missing files (${grouped.missing.length})`,
+    ...(grouped.missing.length ? grouped.missing : ['(none)']),
+  ].join('\n');
 }
 
 function makeHideButton(path, kind) {
@@ -133,10 +181,13 @@ function addTree(nodes, parent) {
 
 async function refresh() {
   try {
-    const response = await fetch(`/api/baseline?${areaQuery}&show_extras=${showExtras}`);
+    // Always fetch extras for the complete copyable status list. The tree
+    // applies the user's show/hide preference locally.
+    const response = await fetch(`/api/baseline?${areaQuery}&show_extras=true`);
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Could not compare baseline');
     tree.replaceChildren();
+    updateFileList(data.tree);
     addTree(data.tree, tree);
     notice.textContent = initialMessage || 'Comparison refreshed.';
     initialMessage = '';
@@ -198,7 +249,7 @@ async function openFile(path) {
     digest = data.digest;
     editing = false;
     baselinePaneTitle.textContent = 'Safe baseline';
-    document.querySelector('#selected').textContent = vmPath(path);
+    document.querySelector('#selected').textContent = data.vm_path || vmPath(path);
     document.querySelector('#missing').textContent = data.unreadable
       ? 'Current file cannot be read by the dashboard account.'
       : (data.missing ? 'Missing in VM — saving creates this file' : (data.binary ? 'Binary file; use Meld to compare. Binary editing is disabled.' : ''));
@@ -250,7 +301,7 @@ async function openExtraFile(path) {
     digest = data.digest;
     editing = false;
     baselinePaneTitle.textContent = 'Not in baseline';
-    document.querySelector('#selected').textContent = vmPath(path);
+    document.querySelector('#selected').textContent = data.vm_path || vmPath(path);
     document.querySelector('#missing').textContent = data.unreadable
       ? 'This extra file cannot be read by the dashboard account.'
       : 'Extra file in the VM; no trusted baseline copy exists.';
@@ -289,6 +340,16 @@ reshowHiddenButton.addEventListener('click', () => {
   persistHiddenPaths();
   refresh();
 });
+copyFileListButton.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(fileList.value);
+    notice.textContent = 'File list copied.';
+  } catch (_) {
+    fileList.focus();
+    fileList.select();
+    notice.textContent = 'Select and copy the file list.';
+  }
+});
 edit.addEventListener('click', () => {
   editing = !editing;
   editor.hidden = !editing;
@@ -300,7 +361,7 @@ save.addEventListener('click', async () => {
   const response = await fetch('/api/baseline/save', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({area, path: selected, content: editor.value, digest}),
+    body: JSON.stringify({area, service, path: selected, content: editor.value, digest}),
   });
   const data = await response.json();
   notice.textContent = response.ok ? 'Saved.' : (data.error || 'Save failed');

@@ -108,16 +108,29 @@ BASELINE_DIRS = {
     "etc": {"debian": "debian_etc", "ubuntu": "ubuntu_etc", "mint": "mint_etc"},
     "bin": {"debian": "debian_bin", "mint": "mint_bin"},
 }
+SERVICE_BASELINES = ("apache2", "ssh", "samba", "ftp", "mariadb", "sql", "nginx", "ufw")
 
 
 def _baseline_area(area: str | None) -> str:
-    if area not in BASELINE_DIRS:
+    if area not in (*BASELINE_DIRS, "serv"):
         abort(404)
     return area
 
 
-def _baseline_root(area: str = "etc") -> Path:
+def _service_name(service: str | None) -> str:
+    if service not in SERVICE_BASELINES:
+        abort(400, "Select a supported service.")
+    return service
+
+
+def _baseline_root(area: str = "etc", service: str | None = None) -> Path:
     area = _baseline_area(area)
+    if area == "serv":
+        service = _service_name(service)
+        path = ROOT / "baseline" / "services" / service
+        if not path.is_dir():
+            abort(404, f"No {service} service baseline is available.")
+        return path
     distro = _distribution()
     folder = BASELINE_DIRS[area].get(distro)
     if not folder:
@@ -130,56 +143,106 @@ def _baseline_root(area: str = "etc") -> Path:
     return path
 
 
-def _baseline_vm_root(area: str) -> Path:
+def _service_vm_path(service: str, rel: str) -> Path:
+    service = _service_name(service)
+    if service in {"apache2", "nginx", "mariadb", "sql"}:
+        root = {"apache2": "/etc/apache2", "nginx": "/etc/nginx", "mariadb": "/etc/mysql", "sql": "/etc/mysql"}[service]
+        return Path(root) / rel
+
+    prefixes = {
+        "ssh": (("default/", "/etc/default"), ("pam.d/", "/etc/pam.d")),
+        "samba": (("default/", "/etc/default"), ("pam.d/", "/etc/pam.d"), ("logrotate.d/", "/etc/logrotate.d")),
+        "ftp": (("default/", "/etc/default"), ("pam.d/", "/etc/pam.d"), ("logrotate.d/", "/etc/logrotate.d")),
+        "ufw": (("default/", "/etc/default"), ("logrotate.d/", "/etc/logrotate.d"), ("lib/ufw/", "/lib/ufw"), ("usr/lib/ufw/", "/usr/lib/ufw")),
+    }
+    for prefix, root in prefixes.get(service, ()):
+        if rel.startswith(prefix):
+            return Path(root) / rel[len(prefix):]
+    if service == "ssh":
+        return Path("/etc/ssh") / rel
+    if service == "samba":
+        return Path("/etc/samba") / rel
+    if service == "ftp":
+        return Path("/etc") / rel
+    return Path("/etc/ufw") / rel
+
+
+def _service_allowed_root(service: str, rel: str) -> Path:
+    service = _service_name(service)
+    defaults = {"apache2": "/etc/apache2", "nginx": "/etc/nginx", "mariadb": "/etc/mysql", "sql": "/etc/mysql", "ssh": "/etc/ssh", "samba": "/etc/samba", "ftp": "/etc"}
+    if service == "ufw":
+        roots = (("default/", "/etc/default"), ("logrotate.d/", "/etc/logrotate.d"), ("lib/ufw/", "/lib/ufw"), ("usr/lib/ufw/", "/usr/lib/ufw"))
+        for prefix, root in roots:
+            if rel.startswith(prefix):
+                return Path(root)
+    if service in {"ssh", "samba", "ftp"}:
+        roots = (("default/", "/etc/default"), ("pam.d/", "/etc/pam.d"), ("logrotate.d/", "/etc/logrotate.d"))
+        for prefix, root in roots:
+            if rel.startswith(prefix):
+                return Path(root)
+    return Path(defaults.get(service, "/etc/ufw"))
+
+
+def _baseline_vm_root(area: str, service: str | None = None) -> Path:
+    if area == "serv":
+        return _service_vm_path(_service_name(service), "")
     return Path("/etc") if area == "etc" else Path("/")
 
 
-def _baseline_path(rel: str, area: str = "etc") -> Path:
+def _baseline_vm_path(rel: str, area: str = "etc", service: str | None = None) -> Path:
+    return _service_vm_path(_service_name(service), rel) if area == "serv" else _baseline_vm_root(area) / rel
+
+
+def _baseline_path(rel: str, area: str = "etc", service: str | None = None) -> Path:
     if not rel or "\\" in rel:
         abort(400)
     parts = Path(rel).parts
     if any(part in (".", "..") for part in parts) or rel.startswith("/"):
         abort(400)
-    base = _baseline_root(area)
+    base = _baseline_root(area, service)
     path = base.joinpath(*parts)
     if not path.resolve(strict=False).is_relative_to(base.resolve()):
         abort(400)
     return path
 
 
-def _baseline_extra_file_path(rel: str, area: str = "etc") -> Path:
+def _baseline_extra_file_path(rel: str, area: str = "etc", service: str | None = None) -> Path:
     if not rel or "\\" in rel or rel.startswith("/"):
         abort(400)
     parts = Path(rel).parts
     if len(parts) < 2 or any(part in ("", ".", "..") for part in parts):
         abort(400)
 
-    base = _baseline_root(area)
+    base = _baseline_root(area, service)
     baseline_parent = base
-    vm_parent = _baseline_vm_root(area)
-    for part in parts[:-1]:
+    vm_parent = _baseline_vm_root(area, service)
+    for index, part in enumerate(parts[:-1]):
         baseline_parent = baseline_parent / part
-        vm_parent = vm_parent / part
+        vm_rel = "/".join(parts[:index + 1])
+        vm_parent = _baseline_vm_path(vm_rel, area, service)
         if baseline_parent.is_symlink() or not baseline_parent.is_dir():
             abort(404, "Extra files are only available inside directories included in the baseline.")
-        if (area == "etc" and vm_parent.is_symlink()) or not vm_parent.is_dir():
+        if (area in {"etc", "serv"} and vm_parent.is_symlink()) or not vm_parent.is_dir():
             abort(404)
 
     baseline_file = base.joinpath(*parts)
     if baseline_file.exists() or baseline_file.is_symlink():
         abort(404, "This path is already part of the baseline.")
-    vm_file = _baseline_vm_root(area).joinpath(*parts)
+    vm_file = _baseline_vm_path(rel, area, service)
     if vm_file.is_symlink() or not vm_file.is_file():
         abort(404, "The extra file is no longer available.")
-    if not vm_file.resolve(strict=True).is_relative_to(_baseline_vm_root(area).resolve(strict=True)):
+    if area == "serv":
+        allowed_root = _service_allowed_root(_service_name(service), rel)
+        if not vm_file.resolve(strict=True).is_relative_to(allowed_root.resolve(strict=True)):
+            abort(400)
+    elif not vm_file.resolve(strict=True).is_relative_to(_baseline_vm_root(area).resolve(strict=True)):
         abort(400)
     return vm_file
 
 
-def _baseline_tree(show_extras: bool = True, area: str = "etc") -> dict[str, Any]:
+def _baseline_tree(show_extras: bool = True, area: str = "etc", service: str | None = None) -> dict[str, Any]:
     area = _baseline_area(area)
-    root = _baseline_root(area)
-    vm_root = _baseline_vm_root(area)
+    root = _baseline_root(area, service)
     def walk(directory: Path, rel: str = "") -> list[dict[str, Any]]:
         entries = []
         baseline_items = list(directory.iterdir())
@@ -192,7 +255,7 @@ def _baseline_tree(show_extras: bool = True, area: str = "etc") -> dict[str, Any
                 baseline_kind = "dir"
             else:
                 baseline_kind = "file"
-            vm = vm_root / child
+            vm = _baseline_vm_path(child, area, service)
             if baseline_kind == "dir":
                 children = walk(item, child)
                 statuses = sorted({status for node in children for status in node.get("statuses", [])})
@@ -208,7 +271,7 @@ def _baseline_tree(show_extras: bool = True, area: str = "etc") -> dict[str, Any
                     status = "unreadable"
                 entries.append({"name": item.name, "path": child, "kind": baseline_kind, "statuses": [] if status == "same" else [status]})
         if show_extras and rel:
-            vm_directory = vm_root / rel
+            vm_directory = _baseline_vm_path(rel, area, service)
             try:
                 if (area == "bin" or not vm_directory.is_symlink()) and vm_directory.is_dir():
                     for item in vm_directory.iterdir():
@@ -247,18 +310,28 @@ def baseline_bin():
     return render_template("baselining.html", distribution=_distribution(), meld_message="", area="bin", page_title="baseline_bin", vm_root="/", supports_extras=True)
 
 
+@app.get("/baseline_serv")
+def baseline_serv():
+    service = request.args.get("service")
+    if service is not None:
+        service = _service_name(service)
+    return render_template("baselining.html", distribution=_distribution(), meld_message="", area="serv", page_title="baseline_serv", vm_root="", supports_extras=True, service=service, services=SERVICE_BASELINES)
+
+
 @app.get("/api/baseline")
 def baseline_api():
     area = _baseline_area(request.args.get("area", "etc"))
+    service = _service_name(request.args.get("service")) if area == "serv" else None
     show_extras = request.args.get("show_extras", "true").lower() in {"1", "true", "yes"}
-    return jsonify(_baseline_tree(show_extras=show_extras and area == "etc", area=area))
+    return jsonify(_baseline_tree(show_extras=show_extras and area in {"etc", "serv"}, area=area, service=service))
 
 
 @app.get("/api/baseline/extra-file")
 def baseline_extra_file_api():
     area = _baseline_area(request.args.get("area", "etc"))
+    service = _service_name(request.args.get("service")) if area == "serv" else None
     rel = request.args.get("path", "")
-    vm = _baseline_extra_file_path(rel, area)
+    vm = _baseline_extra_file_path(rel, area, service)
     try:
         current = vm.read_text(encoding="utf-8", errors="replace")
         digest = hashlib.sha256(current.encode()).hexdigest()
@@ -267,15 +340,16 @@ def baseline_extra_file_api():
         current = ""
         digest = "unreadable"
         unreadable = True
-    return jsonify({"path": rel, "current": current, "digest": digest, "unreadable": unreadable})
+    return jsonify({"path": rel, "vm_path": str(vm), "current": current, "digest": digest, "unreadable": unreadable})
 
 
 @app.get("/api/baseline/file")
 def baseline_file_api():
     area = _baseline_area(request.args.get("area", "etc"))
+    service = _service_name(request.args.get("service")) if area == "serv" else None
     rel = request.args.get("path", "")
-    base = _baseline_path(rel, area)
-    vm = _baseline_vm_root(area) / rel
+    base = _baseline_path(rel, area, service)
+    vm = _baseline_vm_path(rel, area, service)
     if base.is_symlink(): abort(400, "Symbolic links are listed but not opened.")
     elif base.is_file(): baseline_bytes = base.read_bytes()
     else: abort(400)
@@ -318,15 +392,16 @@ def baseline_file_api():
                 for k in range(count): rows.append((i1+k+1 if i1+k<i2 else "", a[i1+k] if i1+k<i2 else "", j1+k+1 if j1+k<j2 else "", b[j1+k] if j1+k<j2 else "", "modified"))
             elif tag == "delete": rows.extend((i+1, a[i], "", "", "removed") for i in range(i1, i2))
             else: rows.extend(("", "", j+1, b[j], "added") for j in range(j1, j2))
-    return jsonify({"path": rel, "baseline": baseline_text, "current": current_text, "rows": rows, "same": same and not unreadable, "missing": not vm_exists, "unreadable": unreadable, "digest": digest, "link": base.is_symlink(), "binary": binary})
+    return jsonify({"path": rel, "vm_path": str(vm), "baseline": baseline_text, "current": current_text, "rows": rows, "same": same and not unreadable, "missing": not vm_exists, "unreadable": unreadable, "digest": digest, "link": base.is_symlink(), "binary": binary})
 
 
 @app.post("/baselining/meld")
 def baseline_meld():
     area = _baseline_area(request.form.get("area", "etc"))
+    service = _service_name(request.form.get("service")) if area == "serv" else None
     rel = request.form.get("path", "")
-    base = _baseline_path(rel, area)
-    vm = _baseline_vm_root(area) / rel
+    base = _baseline_path(rel, area, service)
+    vm = _baseline_vm_path(rel, area, service)
     try:
         if base.is_symlink() or not base.is_file():
             error = "The selected baseline is not a regular file."
@@ -338,8 +413,9 @@ def baseline_meld():
         error = f"The matching VM file could not be checked: {exc}"
     return render_template(
         "baselining.html", distribution=_distribution(), area=area,
-        page_title="baseline_bin" if area == "bin" else "baseline_etc",
-        vm_root="/" if area == "bin" else "/etc", supports_extras=True,
+        page_title="baseline_bin" if area == "bin" else ("baseline_serv" if area == "serv" else "baseline_etc"),
+        vm_root="/" if area == "bin" else ("" if area == "serv" else "/etc"), supports_extras=True,
+        service=service, services=SERVICE_BASELINES,
         meld_message=error or "Meld comparison launched.",
     ), 400 if error else 200
 
@@ -348,11 +424,12 @@ def baseline_meld():
 def baseline_save_api():
     data = request.get_json(silent=True) or {}
     area = _baseline_area(data.get("area", "etc"))
+    service = _service_name(data.get("service")) if area == "serv" else None
     rel, content, expected = data.get("path"), data.get("content"), data.get("digest")
     if not isinstance(content, str) or not isinstance(expected, str): abort(400)
-    base = _baseline_path(rel, area)
+    base = _baseline_path(rel, area, service)
     if base.is_symlink() or not base.is_file(): abort(400)
-    vm = _baseline_vm_root(area) / rel
+    vm = _baseline_vm_path(rel, area, service)
     if vm.is_symlink() or (vm.exists() and not vm.is_file()): return jsonify(error="Refusing to write through a symlink or non-file."), 400
     actual = hashlib.sha256(vm.read_bytes()).hexdigest() if vm.is_file() else "missing"
     if actual != expected: return jsonify(error="The VM file changed since it was loaded. Refresh and try again."), 409
