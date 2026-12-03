@@ -14,4 +14,7 @@ UUID=3cdd71e1-af86-4867-9759-ee2493947e4f /               ext4    noatime,errors
 UUID=8115e84d-b450-4b61-81de-b005e9d51d24 /boot           ext2    noatime         0       2
 # swap was on /dev/sda2 during installation
 UUID=3e6b5d9c-016e-493e-af96-829a1385d44c none            swap    sw              0       0
+/tmp tmpfs tmpfs defaults,noexec,nosuid,nodev 0 0
+/var/tmp /tmp none bind 0 0
+/dev/shm tmpfs tmpfs defaults,noexec,nosuid,nodev 0 0
 /dev/sr0        /media/cdrom0   udf,iso9660 user,noauto     0       0

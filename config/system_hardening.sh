@@ -17,6 +17,13 @@ system_hardening_main() {
             failed=1
         fi
     done
+    log "RUN systemctl mask ctrl-alt-del.target"
+    if systemctl mask ctrl-alt-del.target; then
+        log "PASS systemctl mask ctrl-alt-del.target"
+    else
+        log "FAILED systemctl mask ctrl-alt-del.target"
+        failed=1
+    fi
     return "$failed"
 }
 

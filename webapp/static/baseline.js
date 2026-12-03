@@ -23,6 +23,7 @@ const left = document.querySelector('#left-lines');
 const right = document.querySelector('#right-view');
 const editor = document.querySelector('#current');
 const save = document.querySelector('#save');
+const createFile = document.querySelector('#create-file');
 const edit = document.querySelector('#edit');
 const meld = document.querySelector('#meld');
 const copyCurrentButton = document.querySelector('#copy-current');
@@ -248,6 +249,7 @@ function clearSelection() {
   right.hidden = false;
   edit.disabled = true;
   save.disabled = true;
+  createFile.disabled = true;
   meld.disabled = true;
   copyCurrentButton.disabled = true;
 }
@@ -275,6 +277,7 @@ async function openFile(path) {
     edit.disabled = data.link || data.unreadable || data.binary;
     edit.textContent = 'Edit';
     save.disabled = data.link || data.unreadable || data.binary;
+    createFile.disabled = data.link || data.unreadable || data.binary || !data.missing;
     meld.disabled = data.link || data.unreadable || data.missing;
     copyCurrentButton.disabled = data.unreadable || data.missing || data.binary;
     meldPath.value = path;
@@ -328,6 +331,7 @@ async function openExtraFile(path) {
     edit.disabled = true;
     edit.textContent = 'Edit';
     save.disabled = true;
+    createFile.disabled = true;
     meld.disabled = true;
     copyCurrentButton.disabled = data.unreadable;
     meldPath.value = '';
@@ -400,6 +404,16 @@ save.addEventListener('click', async () => {
   });
   const data = await response.json();
   notice.textContent = response.ok ? 'Saved.' : (data.error || 'Save failed');
+  if (response.ok) await refresh();
+});
+createFile.addEventListener('click', async () => {
+  const response = await fetch('/api/baseline/create-file', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({area, service, path: selected}),
+  });
+  const data = await response.json();
+  notice.textContent = response.ok ? 'Created from the safe baseline.' : (data.error || 'File creation failed');
   if (response.ok) await refresh();
 });
 

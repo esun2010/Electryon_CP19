@@ -3,17 +3,65 @@
 SECOND_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SECOND_ROOT/service_helpers/second_pass_accounts.sh"
 
+# Shared suffix list keeps the review scan and cleanup whitelist in sync.
+MEDIA_EXTENSIONS=(
+    .mp3 .flac .m4a .ogg .wav .wma .aac .aif .aiff .au .snd .mid .midi .mp2
+    .mpa .mpega .opus .ra .ram .mov .mp4 .avi .mpg .mpeg .flv .wmv .asf .asx
+    .wax .wmx .mkv .webm .m4v .3gp .vob .rm .rv .qt .swf .fli .flc .movie .mv
+    .zip .tar.gz .deb .iso .rar .7z
+)
+PROHIBITED_FILES=(.rhosts .netrc .forward)
+
+media_supported_path() {
+    local candidate="${1,,}" extension
+    for extension in "${MEDIA_EXTENSIONS[@]}"; do
+        [[ "$candidate" == *"$extension" ]] && return 0
+    done
+    return 1
+}
+
 media_signature() {
     stat -c '%d:%i:%s:%Y:%Z' -- "$1"
 }
 
+prohibited_review() {
+    local report="$SECOND_ROOT/log/prohibited_files.txt" inventory path signature name target
+    prepare_review_logs "$report" || return 1
+    inventory=$(mktemp) || return 1
+    for target in /home /root; do
+        [[ -d "$target" ]] || continue
+        for name in "${PROHIBITED_FILES[@]}"; do
+            find -P "$target" -name "$name" -type f -print0 >> "$inventory" || { rm -f "$inventory"; return 1; }
+        done
+    done
+    [[ ! -e /etc/hosts.equiv ]] || printf '%s\0' /etc/hosts.equiv >> "$inventory"
+    local temp
+    temp=$(mktemp "$report.XXXXXX") || { rm -f "$inventory"; return 1; }
+    printf '# Review inventory for prohibited files. NO FILES DELETED.\n# Remove or comment out lines for required files before confirm/delete mode.\n' > "$temp"
+    while IFS= read -r -d '' path; do
+        [[ "$path" == /home/* || "$path" == /root/* || "$path" == /etc/hosts.equiv ]] || continue
+        signature=$(media_signature "$path") || { rm -f "$inventory" "$temp"; return 1; }
+        printf '%s\t%s\n' "$signature" "$path" >> "$temp"
+        log "FOUND prohibited file: $path"
+    done < "$inventory"
+    chmod 644 "$temp" && mv "$temp" "$report" || return 1
+    rm -f "$inventory"
+    log "AUDIT ONLY: prohibited-file inventory written to $report; no files deleted"
+}
+
 media_review() {
-    local report="$SECOND_ROOT/log/media_files(2).txt" inventory path signature
+    local report="$SECOND_ROOT/log/media_files(2).txt" inventory path signature extension
+    local -a find_patterns=()
     prepare_review_logs "$report" || return 1
     inventory=$(mktemp) || return 1
     local target=${MEDIA_ROOT:-/}
     target=$(realpath "$target") || return 1
     [[ -d "$target" ]] || return 1
+    for extension in "${MEDIA_EXTENSIONS[@]}"; do
+        ((${#find_patterns[@]})) && find_patterns+=(-o)
+        find_patterns+=(-iname "*$extension")
+    done
+    prohibited_review || return 1
     # Include local /home partitions, but exclude remote/pseudo filesystems,
     # backups and conventional external mount directories.
     local -a excluded_fs=(-fstype nfs -o -fstype nfs4 -o -fstype cifs -o -fstype fuse.sshfs)
@@ -21,16 +69,7 @@ media_review() {
         \( "${excluded_fs[@]}" -o -path /media -o -path /mnt -o -path /proc -o -path /sys -o -path /dev -o -path /run \
            -o -path /usr -o -path /lib -o -path /lib64 -o -path /opt -o -path /var/lib -o -path /snap -o -path /boot -o -path /etc \
            -o -path /var/backups -o -path "${CP_BACKUP_ROOT:-/var/backups/cyberpatriot}" -o -path /var/db/cyberpatriot -o -name .zfs \) -prune -o \
-        -type f \( -iname '*.mp3' -o -iname '*.flac' -o -iname '*.m4a' -o -iname '*.ogg' \
-            -o -iname '*.wav' -o -iname '*.wma' -o -iname '*.aac' -o -iname '*.aif' -o -iname '*.aiff' \
-            -o -iname '*.au' -o -iname '*.snd' -o -iname '*.mid' -o -iname '*.midi' -o -iname '*.mp2' \
-            -o -iname '*.mpa' -o -iname '*.mpega' -o -iname '*.opus' -o -iname '*.ra' -o -iname '*.ram' \
-            -o -iname '*.mov' -o -iname '*.mp4' -o -iname '*.avi' -o -iname '*.mpg' -o -iname '*.mpeg' \
-            -o -iname '*.flv' -o -iname '*.wmv' -o -iname '*.asf' -o -iname '*.asx' -o -iname '*.wax' \
-            -o -iname '*.wmx' -o -iname '*.mkv' -o -iname '*.webm' -o -iname '*.m4v' -o -iname '*.3gp' \
-            -o -iname '*.vob' -o -iname '*.rm' -o -iname '*.rv' -o -iname '*.qt' -o -iname '*.swf' \
-            -o -iname '*.fli' -o -iname '*.flc' -o -iname '*.movie' -o -iname '*.mv' -o -iname '*.zip' \
-            \) -print0 > "$inventory"; then
+        -type f \( "${find_patterns[@]}" \) -print0 > "$inventory"; then
         rm -f "$inventory"; log 'FAILED media inventory; previous review log retained'; return 1
     fi
     local temp
@@ -61,9 +100,13 @@ media_cleanup() {
         [[ "$signature" =~ ^[0-9]+:[0-9]+:[0-9]+:[0-9]+:[0-9]+$ && "$path" == /* && "$path" != *$'\r'* ]] || return 1
         case "$path" in /proc/*|/sys/*|/dev/*|/run/*|/usr/*|/lib/*|/lib64/*|/opt/*|/var/lib/*|/snap/*|/boot/*|/etc/*|/var/backups/*|/var/db/cyberpatriot/*) log "FAILED protected media path: $path"; return 1;; esac
         [[ "$path" != "${CP_BACKUP_ROOT:-/var/backups/cyberpatriot}/"* ]] || { log 'FAILED media is inside the backup directory'; return 1; }
-        case "${path,,}" in
-            *.mp3|*.flac|*.m4a|*.ogg|*.wav|*.wma|*.aac|*.aif|*.aiff|*.au|*.snd|*.mid|*.midi|*.mp2|*.mpa|*.mpega|*.opus|*.ra|*.ram|\
-            *.mov|*.mp4|*.avi|*.mpg|*.mpeg|*.flv|*.wmv|*.asf|*.asx|*.wax|*.wmx|*.mkv|*.webm|*.m4v|*.3gp|*.vob|*.rm|*.rv|*.qt|*.swf|*.fli|*.flc|*.movie|*.mv|*.zip) ;; *) return 1;;
+        if ! media_supported_path "$path"; then
+            case "$path" in /home/*/.rhosts|/home/*/.netrc|/home/*/.forward|/root/.rhosts|/root/.netrc|/root/.forward|/etc/hosts.equiv) ;;
+                *) return 1 ;;
+            esac
+        fi
+        case "$path" in /home/*|/root/*|/etc/hosts.equiv) ;;
+            *) log "FAILED prohibited path outside allowed locations: $path"; return 1 ;;
         esac
         if [[ ! -e "$path" && ! -L "$path" ]]; then log "ALREADY ABSENT: $path"; continue; fi
         resolved=$(realpath "$path") || return 1
@@ -82,8 +125,8 @@ media_cleanup() {
         # Recheck immediately before the backup/removal as well.
         [[ ! -L "$path" && "$(realpath "$path")" == "$path" && "$(media_signature "$path")" == "${signatures[i]}" ]] || return 1
         backup_system_paths "$path" || return 1
-        if rm -- "$path"; then log "DELETED reviewed media: $path; backup=$SYSTEM_BACKUP_DIR"
-        else log "FAILED deleting media: $path"; status=1; fi
+        if rm -- "$path"; then log "DELETED reviewed file: $path; backup=$SYSTEM_BACKUP_DIR"
+        else log "FAILED deleting reviewed file: $path"; status=1; fi
     done
     return "$status"
 }

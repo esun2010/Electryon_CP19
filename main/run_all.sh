@@ -117,13 +117,20 @@ init_logging
 source "$SCRIPT_DIR/service_helpers/startup_repair.sh"
 startup_repair || { log "FAILED initial system repairs; tasks stopped"; exit 1; }
 backup_package_configuration || exit 1
-log "RUN apt-get upgrade"
-if DEBIAN_FRONTEND=noninteractive apt-get upgrade -y -qq; then
-    log "PASS apt-get upgrade"
+log "RUN apt-get full-upgrade"
+if DEBIAN_FRONTEND=noninteractive apt-get full-upgrade -y -qq; then
+    log "PASS apt-get full-upgrade"
 else
     status=$?
-    log "FAILED apt-get upgrade (exit $status)"
+    log "FAILED apt-get full-upgrade (exit $status)"
     exit "$status"
+fi
+log "RUN unattended-upgrades installation"
+if DEBIAN_FRONTEND=noninteractive apt-get install -y -qq unattended-upgrades; then
+    log "PASS unattended-upgrades installation"
+else
+    status=$?
+    log "FAILED unattended-upgrades installation (exit $status); continuing"
 fi
 declare -A RESULTS=()
 FAILED=0

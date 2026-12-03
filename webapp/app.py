@@ -39,7 +39,7 @@ app.secret_key = os.environ.get("CYBERPATRIOT_FLASK_SECRET", "local-cyberpatriot
 # Dashboard order follows the requested task flow.
 TASKS = [
     {"id": "usr", "name": "User Management", "script": "user_management/user_management.sh", "logs": ["log/unauth_users(2).txt", "log/unauth_admins(2).txt", "log/uid_zero_users.txt"], "edit_lists": [("Edit Authorized Accounts", "input/authorized_accounts.txt")], "second": {"name": "User Cleanup", "script": "user_management/user_management_2.sh", "logs": ["log/user_management(2).txt"]}},
-    {"id": "mp3", "name": "Media Inventory", "script": "rm_stuff/rm_mp3+.sh", "logs": ["log/media_files(2).txt"], "second": {"name": "Media Cleanup", "script": "rm_stuff/rm_mp3+_2.sh", "logs": ["log/media_cleanup(2).txt"]}},
+    {"id": "mp3", "name": "Media Inventory", "script": "rm_stuff/rm_mp3+.sh", "logs": ["log/media_files(2).txt", "log/prohibited_files.txt"], "edit_lists": [("Review Unsafe Files", "log/prohibited_files.txt")], "second": {"name": "Media Cleanup", "script": "rm_stuff/rm_mp3+_2.sh", "logs": ["log/media_cleanup(2).txt"]}},
     {"id": "ker", "name": "Kernel Hardening", "script": "config/kernel.sh", "configs": ["/etc/sysctl.d/99-zz-hardening.conf", "/etc/sysctl.conf", "/etc/sudoers", "/etc/polkit-1/rules.d/00-cyberpatriot-admins.rules", "/etc/fstab"]},
     {"id": "sys", "name": "System Components", "script": "config/system_hardening.sh", "configs": ["/etc/nsswitch.conf", "/etc/ssl/openssl.cnf", "/etc/ssl/private", "/etc/ssl/certs", "/etc/ssl/untrusted", "/etc/default/grub", "/boot/grub/grub.cfg", "/boot/grub2/grub.cfg", "/boot/loader/entries", "/etc/selinux/config", "/etc/dhcp/dhclient.conf", "/etc/dhcp/dhclient-enter-hooks.d", "/etc/dhcp/dhclient-exit-hooks.d", "/etc/sysctl.conf", "/etc/fstab", "/etc/hosts", "/usr/lib/systemd/system", "/usr/share/ca-certificates", "/etc/pki", "/usr/local/share/ca-certificates", "/etc/rc.d"]},
     {"id": "pol", "name": "Password Policy", "script": "password_management/pwd_policy.sh", "configs": ["/etc/login.defs", "/etc/security/pwquality.conf", "/etc/security/faillock.conf", "/etc/pam.d/common-auth", "/etc/pam.d/common-account", "/etc/pam.d/common-password", "/etc/pam.d/common-session", "/etc/pam.d/common-session-noninteractive", "/usr/share/pam-configs/cyberpatriot-faillock-preauth", "/usr/share/pam-configs/cyberpatriot-faillock-authfail", "/etc/pam.d/passwd", "/etc/apt", "/var/lib/pam", "/etc/shadow"]},
@@ -70,9 +70,10 @@ INPUT_FILES = [
     "compare/permissions/safe_sgid.txt",
     "compare/permissions/safe_ownership.txt",
 ]
-EDITABLE_INPUT_FILES = INPUT_FILES + ["input/authorized_accounts.txt"]
+EDITABLE_INPUT_FILES = INPUT_FILES + ["input/authorized_accounts.txt", "log/prohibited_files.txt"]
 INPUT_EDITOR_DETAILS = {
     "input/authorized_accounts.txt": ("Authorized Accounts", "Use the Authorized Administrators and Authorized Users headings. Put each administrator username on one line followed by an indented password: value line. Passwords are validated as input but existing scripts use only the usernames."),
+    "log/prohibited_files.txt": ("Unsafe File Review", "Review the first-pass inventory. Remove or comment out any files that must be kept before running Media Cleanup. Only listed files under /home, /root, and /etc/hosts.equiv are eligible for removal."),
     "compare/pkgs/safe_pkgs.txt": ("Trusted Package Reference", "Add one package name per line. Keep distribution-specific names; comparison results do not determine whether a package is safe."),
     "compare/services/safe_services.txt": ("Trusted Service Reference", "Add one service name and expected boot state per line, such as ssh.service enabled. Allowed states are enabled and disabled. Existing systemctl list-units output is also accepted for runtime comparisons."),
 }
@@ -446,6 +447,27 @@ def baseline_save_api():
         os.replace(temp, vm)
     finally:
         temp.unlink(missing_ok=True)
+    return jsonify(ok=True)
+
+
+@app.post("/api/baseline/create-file")
+def baseline_create_file_api():
+    data = request.get_json(silent=True) or {}
+    area = _baseline_area(data.get("area", "etc"))
+    service = _service_name(data.get("service")) if area == "serv" else None
+    rel = data.get("path", "")
+    base = _baseline_path(rel, area, service)
+    vm = _baseline_vm_path(rel, area, service)
+    if base.is_symlink() or not base.is_file(): abort(400, "The safe baseline file is unavailable.")
+    if vm.is_symlink() or vm.exists(): return jsonify(error="The current VM path already exists; refusing to overwrite it."), 409
+    if not vm.parent.is_dir() or vm.parent.is_symlink(): return jsonify(error="The target directory does not exist or is a symlink."), 400
+    try:
+        with vm.open("xb") as stream:
+            stream.write(base.read_bytes())
+    except FileExistsError:
+        return jsonify(error="The current VM path already exists; refusing to overwrite it."), 409
+    except OSError as exc:
+        return jsonify(error=f"Could not create the VM file: {exc}"), 400
     return jsonify(ok=True)
 
 
