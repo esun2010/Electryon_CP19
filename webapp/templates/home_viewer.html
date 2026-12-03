@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Home Viewer{% endblock %}
+{% block body %}
+<div class="page-heading"><h1>Home Viewer</h1><p>Browse readable files in each local user's home directory, including hidden files such as .bashrc and .profile.</p></div>
+<div class="baseline-toolbar"><button class="button secondary" id="home-refresh" type="button">Refresh</button><span id="home-notice" role="status"></span></div>
+<div class="baseline-layout">
+  <aside class="baseline-tree panel"><h2>User home directories</h2><div id="home-tree"></div></aside>
+  <section class="baseline-work panel">
+    <div class="diff-head"><strong id="home-selected">Select a file</strong><button class="button secondary" id="home-copy" type="button" disabled>Copy contents</button></div>
+    <pre id="home-content" class="diff-view" aria-live="polite"></pre>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='home_viewer.js') }}"></script>{% endblock %}

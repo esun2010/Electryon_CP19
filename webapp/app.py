@@ -319,6 +319,60 @@ def baseline_serv():
     return render_template("baselining.html", distribution=_distribution(), meld_message="", area="serv", page_title="baseline_serv", vm_root="", supports_extras=True, service=service, services=SERVICE_BASELINES)
 
 
+@app.get("/home_viewer")
+def home_viewer():
+    return render_template("home_viewer.html")
+
+
+def _home_viewer_roots() -> dict[str, Path]:
+    roots = {"root": Path("/root")}
+    for account in pwd.getpwall():
+        home = Path(account.pw_dir)
+        if account.pw_uid >= 1000 and home.is_absolute() and str(home).startswith("/home/"):
+            roots[account.pw_name] = home
+    return {name: path for name, path in roots.items() if path.is_dir() and not path.is_symlink()}
+
+
+@app.get("/api/home-viewer/tree")
+def home_viewer_tree_api():
+    roots = _home_viewer_roots()
+    def walk(directory: Path, root: Path) -> list[dict[str, Any]]:
+        entries = []
+        try:
+            children = sorted(directory.iterdir(), key=lambda item: (not item.is_dir(), item.name.casefold()))
+        except OSError:
+            return entries
+        for item in children:
+            if item.is_symlink():
+                entries.append({"name": item.name, "path": item.relative_to(root).as_posix(), "kind": "link"})
+            elif item.is_dir():
+                entries.append({"name": item.name, "path": item.relative_to(root).as_posix(), "kind": "dir", "children": walk(item, root)})
+            elif item.is_file():
+                entries.append({"name": item.name, "path": item.relative_to(root).as_posix(), "kind": "file"})
+        return entries
+    return jsonify({name: walk(root, root) for name, root in roots.items()})
+
+
+@app.get("/api/home-viewer/file")
+def home_viewer_file_api():
+    username, rel = request.args.get("user", ""), request.args.get("path", "")
+    root = _home_viewer_roots().get(username)
+    if root is None or not rel or rel.startswith("/") or "\\" in rel or any(part in ("", ".", "..") for part in Path(rel).parts): abort(400)
+    target = root.joinpath(*Path(rel).parts)
+    if target.is_symlink() or not target.is_file() or not target.resolve(strict=True).is_relative_to(root.resolve(strict=True)): abort(404)
+    try:
+        content = target.read_bytes()
+    except OSError as exc:
+        return jsonify(error=f"Could not read file: {exc}"), 403
+    if b"\0" in content:
+        return jsonify(error="Binary files cannot be displayed as text."), 415
+    try:
+        text = content.decode("utf-8")
+    except UnicodeDecodeError:
+        return jsonify(error="This file is not UTF-8 text."), 415
+    return jsonify({"user": username, "path": rel, "content": text})
+
+
 @app.get("/api/baseline")
 def baseline_api():
     area = _baseline_area(request.args.get("area", "etc"))

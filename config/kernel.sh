@@ -8,6 +8,7 @@
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../config/logging.sh"
 source "$SCRIPT_DIR/../service_helpers/authorized_accounts.sh"
+source "$SCRIPT_DIR/../service_helpers/distribution.sh"
 SYSCTL_FILE="/etc/sysctl.d/99-zz-hardening.conf"
 SYSCTL_BACKED_UP=0
 
@@ -18,6 +19,20 @@ if [[ $EUID -ne 0 ]]; then
 fi
 
 init_logging
+load_distribution || exit 1
+
+ensure_modprobe_hardening_file() {
+    local baseline="$SCRIPT_DIR/../baseline/${CP_DISTRO}_etc/modprobe.d/cyberpatriot-hardening.conf"
+    local target=/etc/modprobe.d/cyberpatriot-hardening.conf
+    if [[ -e "$target" || -L "$target" ]]; then
+        log "Existing $target found; leaving it unchanged."
+        return 0
+    fi
+    [[ -f "$baseline" && ! -L "$baseline" ]] || { log "FAILED: safe baseline file is unavailable: $baseline"; return 1; }
+    install -o root -g root -m 644 -- "$baseline" "$target" || { log "FAILED creating $target from safe baseline"; return 1; }
+    log "CREATED $target from $baseline"
+}
+ensure_modprobe_hardening_file || exit 1
 
 ###############################################################################
 # Helpers
