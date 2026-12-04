@@ -1,5 +1,7 @@
-# Verify mandatory checks and module order after pam-auth-update merges profiles.
-# Reject overrides that would make the configuration files ineffective.
+# Verify the mandatory checks after pam-auth-update merges profiles.
+# Presence and ordering are checked instead of exact module counts and
+# positions, so an extra profile (for example the authsucc reset) or a
+# release-specific module order does not fail an otherwise valid stack.
 {
     sub(/#.*/, "")
     if ($0 ~ /^[[:space:]]*$/) next
@@ -13,21 +15,17 @@
     if ($1 == "auth") {
         auth++
         if (strict && FILENAME ~ /common-auth$/ && $0 ~ /pam_unix\.so/ && $0 ~ /(^|[[:space:]])nullok(_secure)?([[:space:]]|$)/) bad=1
-        if (line == "auth required pam_faillock.so preauth" && auth == 1) preauth++
-        if (line == "auth [default=die] pam_faillock.so authfail") { authfail++; failure_line=auth }
         if ($0 ~ /pam_faillock\.so/) faillock_auth++
-        if (line == "auth requisite pam_deny.so" && auth == failure_line + 1) deny++
     }
     if ($1 == "account") {
-        account++
-        if (line == "account required pam_faillock.so" && account == 1) reset++
         if ($0 ~ /pam_faillock\.so/) faillock_account++
     }
     if ($1 == "password") {
         password++
         if ($0 ~ /pam_pwquality\.so/) {
             quality++
-            if (password != 1 || line !~ /^password (requisite|required) pam_pwquality\.so( |$)/) bad=1
+            quality_line=password
+            if (line !~ /^password (requisite|required) pam_pwquality\.so( |$)/) bad=1
             if (strict && line !~ /(^| )enforce_for_root( |$)/) bad=1
             # retry affects prompting only. All policy values must come from the file.
             for (i=4; i<=NF; i++) if ($i !~ /^retry=[1-9][0-9]*$/) bad=1
@@ -41,10 +39,16 @@
     }
 }
 END {
-    if (preauth != 1 || authfail != 1 || deny != 1 || reset != 1 ||
-        faillock_auth != 2 || faillock_account != 1 || quality != 1 ||
-        (strict && (history != 1 || !unix_line || history_line >= unix_line)) || bad) {
-        print "PAM policy validation failed: custom stack order or module overrides need review" > "/dev/stderr"
+    if (!faillock_auth || !faillock_account || !quality || bad) {
+        print "PAM policy validation failed: failed-login, password quality, or null-password modules need review" > "/dev/stderr"
+        exit 1
+    }
+    if (unix_line && quality_line >= unix_line) {
+        print "PAM policy validation failed: password quality must run before pam_unix" > "/dev/stderr"
+        exit 1
+    }
+    if (strict && (!history || !unix_line || history_line >= unix_line)) {
+        print "PAM policy validation failed: password history must run before pam_unix" > "/dev/stderr"
         exit 1
     }
 }

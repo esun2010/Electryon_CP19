@@ -1,0 +1,12 @@
+Fri 2026-12-04 06:29:18 UTC 10min left     n/a                         n/a                systemd-tmpfiles-clean.timer systemd-tmpfiles-clean.service
+Fri 2026-12-04 06:35:41 UTC 16min left     Wed 2026-10-28 10:34:51 UTC 1 month 6 days ago fstrim.timer                 fstrim.service
+Fri 2026-12-04 06:49:04 UTC 29min left     Wed 2026-10-28 10:33:52 UTC 1 month 6 days ago apt-daily-upgrade.timer      apt-daily-upgrade.service
+Fri 2026-12-04 07:49:52 UTC 1h 30min left  Wed 2026-10-28 16:15:36 UTC 1 month 6 days ago motd-news.timer              motd-news.service
+Fri 2026-12-04 09:54:39 UTC 3h 35min left  Wed 2026-10-28 16:34:36 UTC 1 month 6 days ago plocate-updatedb.timer       plocate-updatedb.service
+Fri 2026-12-04 10:38:27 UTC 4h 19min left  Wed 2026-10-28 18:02:34 UTC 1 month 6 days ago apt-daily.timer              apt-daily.service
+Fri 2026-12-04 12:30:59 UTC 6h left        Wed 2026-10-28 11:11:40 UTC 1 month 6 days ago fwupd-refresh.timer          fwupd-refresh.service
+Fri 2026-12-04 14:15:09 UTC 7h left        Wed 2026-10-28 18:01:17 UTC 1 month 6 days ago man-db.timer                 man-db.service
+Sat 2026-12-05 00:00:00 UTC 17h left       n/a                         n/a                dpkg-db-backup.timer         dpkg-db-backup.service
+Sat 2026-12-05 00:00:00 UTC 17h left       Fri 2026-12-04 06:14:26 UTC 4min 46s ago       logrotate.timer              logrotate.service
+Sun 2026-12-06 03:10:23 UTC 1 day 20h left Fri 2026-12-04 06:14:54 UTC 4min 17s ago       e2scrub_all.timer            e2scrub_all.service
+n/a                         n/a            Fri 2026-12-04 06:14:37 UTC 4min 34s ago       anacron.timer                anacron.service

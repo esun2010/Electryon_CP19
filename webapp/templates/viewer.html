@@ -16,6 +16,18 @@
       <p><code>active</code>/<code>inactive</code> describe whether a service is running now. <code>enabled</code>/<code>disabled</code> describe whether it starts automatically. A clean comparison produces an empty findings log.</p>
     </aside>
     {% endif %}
+    {% if systemd_log|default(false) %}
+    <aside class="service-log-help" aria-label="Systemd comparison section guide">
+      <strong>Systemd comparison sections</strong>
+      <ul>
+        <li><code>Enabled systemd units</code> — from <code>systemctl list-unit-files --state=enabled --no-legend</code>.</li>
+        <li><code>Systemd timers</code> — from <code>systemctl list-timers --all --no-legend</code>, compared by timer name only; schedule dates, states and activation targets are ignored.</li>
+        <li><code>[extra]</code> — enabled on this VM, or present as a timer, but not in the safe reference.</li>
+        <li><code>[missing]</code> — listed in the safe reference but not enabled, or no longer present, on this VM.</li>
+      </ul>
+      <p>Edit the safe references from the Systemd Comparison panel. A clean comparison leaves both sections empty.</p>
+    </aside>
+    {% endif %}
     {% if error %}<p class="error-banner">Unable to read file: {{ error }}</p>{% else %}<pre class="file-content">{{ content }}</pre>{% endif %}
     <div class="form-actions"><a class="button secondary" href="{{ url_for('dashboard') }}">Back to Dashboard</a></div>
   </section>

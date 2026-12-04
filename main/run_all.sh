@@ -13,7 +13,7 @@ source "$SCRIPT_DIR/service_helpers/distribution.sh"
 load_distribution || exit 1
 source "$SCRIPT_DIR/service_helpers/task_paths.sh"
 # CyberPatriot scoring tasks.
-ORDER=(usr mp3 ker sys pol log per cpkg csvc)
+ORDER=(usr mp3 ker sys pol log per cpkg ww suid sgid own csvc csysd)
 declare -A SCRIPT_MAP=(
     [sys]=config/system_hardening.sh
     [ker]=config/kernel.sh
@@ -23,7 +23,12 @@ declare -A SCRIPT_MAP=(
     [usr]=user_management/user_management.sh
     [mp3]=rm_stuff/rm_mp3+.sh
     [cpkg]=compare/compare_pkgs.sh
+    [ww]=compare/compare_world_writable.sh
+    [suid]=compare/compare_suid.sh
+    [sgid]=compare/compare_sgid.sh
+    [own]=compare/compare_ownership.sh
     [csvc]=compare/compare_services.sh
+    [csysd]=compare/compare_systemd_units.sh
 )
 declare -A DESCRIPTION=(
     [usr]='User Management (then User Cleanup)'
@@ -34,7 +39,12 @@ declare -A DESCRIPTION=(
     [log]='Guest Login'
     [per]='File Permissions'
     [cpkg]='Package Comparison'
+    [ww]='World-Writable Files'
+    [suid]='SUID Files'
+    [sgid]='SGID Files and Directories'
+    [own]='Non-Root Ownership'
     [csvc]='Service Comparison'
+    [csysd]='Systemd Comparison'
 )
 resolve_task_paths
 
@@ -100,11 +110,21 @@ for key in "${INPUT[@]}"; do
             SELECTED["$key"]=1 ;;
     esac
 done
+# Package removal is destructive and must never be reachable from this
+# launcher, even if it is added to SCRIPT_MAP later. Fail before anything runs.
+refuse_denied_script() {
+    case ${1##*/} in
+        *rm_bad_pkgs*|*bad_pkgs*|*rm_bad_packages*)
+            echo "Refusing to run $1 from run_all.sh: package removal must be started explicitly." >&2
+            exit 1 ;;
+    esac
+}
 SCRIPTS=()
 for key in "${ORDER[@]}"; do
     [[ -n "${SELECTED[$key]:-}" ]] || continue
     script=${SCRIPT_MAP[$key]}
     [[ -f "$SCRIPT_DIR/$script" ]] || { echo "Missing script: $script" >&2; exit 1; }
+    refuse_denied_script "$script"
     SCRIPTS+=("$script")
 done
 printf 'Selected: %s\n' "${SCRIPTS[@]}"

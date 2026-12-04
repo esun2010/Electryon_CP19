@@ -14,6 +14,11 @@ except ImportError as exc:
 
 from werkzeug.serving import WSGIRequestHandler
 
+# Scripts, configuration edits and the backup helper all run with root
+# privileges, so the dashboard itself must not start unprivileged.
+if hasattr(os, "geteuid") and os.geteuid() != 0:
+    raise SystemExit("The dashboard must run as root. Start it with: sudo ./setup.sh")
+
 
 class QuietRequestHandler(WSGIRequestHandler):
     """Keep routine browser polling out of the setup terminal output."""

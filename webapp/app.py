@@ -18,7 +18,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from flask import Flask, abort, jsonify, redirect, render_template, request, url_for
+from flask import Flask, abort, jsonify, redirect, render_template, request, session, url_for
 
 ROOT = Path(__file__).resolve().parents[1]
 STATE_PATH = ROOT / "main" / ".webapp_state.json"
@@ -53,18 +53,24 @@ TASKS = [
         {"name": "Non-Root Ownership", "script": "compare/compare_ownership.sh", "logs": ["compare/permissions/unsafe_ownership.txt", "log/ownership_log.txt"], "configs": ["compare/permissions/safe_ownership.txt"]},
     ]},
     {"id": "csvc", "name": "Service Comparison", "script": "compare/compare_services.sh", "logs": ["log/services_log.txt"]},
+    {"id": "csysd", "name": "Systemd Comparison", "script": "compare/compare_systemd_units.sh", "logs": ["log/systemd_units_log.txt"], "edit_lists": [("Edit Safe Units", "compare/systemd_units/safe_systemd_units.txt"), ("Edit Safe Timers", "compare/systemd_units/safe_systemd_timers.txt")]},
 ]
 
-AUTO_RUN_EXCLUDED_SCRIPTS = {
-    "user_management/user_management.sh",
-    "rm_stuff/rm_mp3+.sh",
-}
-AUTO_RUN_SCRIPTS = [script for task in TASKS for script in ([task["script"]] if task.get("script") else [entry["script"] for entry in task.get("scripts", [])]) if script not in AUTO_RUN_EXCLUDED_SCRIPTS]
+# Every first-pass task runs from Auto-run, including the User Management and
+# Media Inventory audits. The reviewed cleanup passes (user_management_2.sh and
+# rm_mp3+_2.sh) are never automatic: they act only on downloaded review logs.
+# Package removal is never automatic either: it is destructive and must be run
+# on purpose. The patterns are matched against the script path so a future
+# rm_bad_pkgs.sh in any folder stays excluded.
+AUTO_RUN_EXCLUDED_PATTERNS = ("rm_bad_pkgs", "bad_pkgs", "rm_bad_packages")
+AUTO_RUN_SCRIPTS = [script for task in TASKS for script in ([task["script"]] if task.get("script") else [entry["script"] for entry in task.get("scripts", [])]) if not any(pattern in script for pattern in AUTO_RUN_EXCLUDED_PATTERNS)]
 
 INPUT_FILES = [
     "input/distribution.txt",
     "compare/pkgs/safe_pkgs.txt",
     "compare/services/safe_services.txt",
+    "compare/systemd_units/safe_systemd_units.txt",
+    "compare/systemd_units/safe_systemd_timers.txt",
     "compare/permissions/safe_world_writable.txt",
     "compare/permissions/safe_suid.txt",
     "compare/permissions/safe_sgid.txt",
@@ -76,7 +82,26 @@ INPUT_EDITOR_DETAILS = {
     "log/prohibited_files.txt": ("Unsafe File Review", "Review the first-pass inventory. Remove or comment out any files that must be kept before running Media Cleanup. Only listed files under /home, /root, and /etc/hosts.equiv are eligible for removal."),
     "compare/pkgs/safe_pkgs.txt": ("Trusted Package Reference", "Add one package name per line. Keep distribution-specific names; comparison results do not determine whether a package is safe."),
     "compare/services/safe_services.txt": ("Trusted Service Reference", "Add one service name and expected boot state per line, such as ssh.service enabled. Allowed states are enabled and disabled. Existing systemctl list-units output is also accepted for runtime comparisons."),
+    "compare/systemd_units/safe_systemd_units.txt": ("Trusted Enabled Unit Reference", "Add one unit name per line, such as ssh.service. The comparison reports an enabled unit that is missing here as [extra] and a unit listed here that is not enabled as [missing]. Copying compare/systemd_units/unsafe_systemd_units.txt is a quick way to start."),
+    "compare/systemd_units/safe_systemd_timers.txt": ("Trusted Timer Reference", "Add one timer unit per line, such as apt-daily.timer. The comparison reports a timer that is missing here as [extra] and a timer listed here that no longer exists as [missing]. Copying compare/systemd_units/unsafe_systemd_timers.txt is a quick way to start."),
 }
+
+AUTHORIZED_ACCOUNTS_FILE = "input/authorized_accounts.txt"
+
+
+def _authorized_accounts_needs_setup() -> bool:
+    """True until the authorized accounts input file contains a real entry."""
+    path = ROOT / AUTHORIZED_ACCOUNTS_FILE
+    try:
+        if path.is_symlink() or not path.is_file():
+            return True
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.split("#", 1)[0].strip():
+                return False
+    except OSError:
+        return True
+    return True
+
 
 @app.post("/distribution")
 def set_distribution():
@@ -811,7 +836,7 @@ def _config_candidates(script: str, task: dict[str, Any] | None) -> list[str]:
 
 
 def _execute_script(script: str, run_id: str) -> None:
-    if script in {"compare/compare_pkgs.sh", "compare/compare_services.sh"}:
+    if script in {"compare/compare_pkgs.sh", "compare/compare_services.sh", "compare/compare_systemd_units.sh"}:
         lock = COMPARE_LOCKS.setdefault(script, threading.Lock())
         with lock:
             _execute_script_impl(script, run_id)
@@ -891,6 +916,11 @@ def dashboard():
         selected_distribution = next((line.strip() for line in distribution_file.read_text(encoding="utf-8").splitlines() if line.strip() and not line.lstrip().startswith("#")), "auto")
     except OSError:
         pass
+    # Open the input editor once per browser session until administrators and
+    # users are filled in; User Management and Kernel Hardening need that list.
+    if _authorized_accounts_needs_setup() and not session.get("authorized_accounts_prompted"):
+        session["authorized_accounts_prompted"] = True
+        return redirect(url_for("edit_input", relpath=AUTHORIZED_ACCOUNTS_FILE, required="1"))
     return render_template("dashboard.html", tasks=_all_tasks(), inputs=INPUT_FILES, aggregate=aggregate, selected_distribution=selected_distribution)
 
 
@@ -1021,12 +1051,12 @@ def view_file():
         filepath = str(candidate if candidate.is_absolute() else ROOT / candidate)
         return render_template("viewer.html", filename=candidate.name or "File", filepath=filepath, content="", error="This path cannot be read from the dashboard."), 404
     if not path.is_file() or path.is_symlink():
-        return render_template("viewer.html", filename=path.name, filepath=str(path), content="", error="File does not exist or is not a regular file.", service_log=path == ROOT / "log" / "services_log.txt"), 404
+        return render_template("viewer.html", filename=path.name, filepath=str(path), content="", error="File does not exist or is not a regular file.", service_log=path == ROOT / "log" / "services_log.txt", systemd_log=path == ROOT / "log" / "systemd_units_log.txt"), 404
     try:
         content = path.read_text(encoding="utf-8", errors="replace")
     except OSError as exc:
-        return render_template("viewer.html", filename=path.name, filepath=str(path), content="", error=str(exc), service_log=path == ROOT / "log" / "services_log.txt"), 404
-    return render_template("viewer.html", filename=path.name, filepath=str(path), content=content, error=None, service_log=path == ROOT / "log" / "services_log.txt")
+        return render_template("viewer.html", filename=path.name, filepath=str(path), content="", error=str(exc), service_log=path == ROOT / "log" / "services_log.txt", systemd_log=path == ROOT / "log" / "systemd_units_log.txt"), 404
+    return render_template("viewer.html", filename=path.name, filepath=str(path), content=content, error=None, service_log=path == ROOT / "log" / "services_log.txt", systemd_log=path == ROOT / "log" / "systemd_units_log.txt")
 
 
 @app.get("/api/dashboard")
@@ -1155,6 +1185,6 @@ def restore_backup():
 
 
 if __name__ == "__main__":
-    if hasattr(os, "geteuid") and os.geteuid() == 0:
-        raise SystemExit("Do not run the Flask dashboard as root. Start it with ./setup.sh from your desktop user account.")
+    if hasattr(os, "geteuid") and os.geteuid() != 0:
+        raise SystemExit("Run the dashboard as root: sudo ./setup.sh")
     app.run(host=os.environ.get("CYBERPATRIOT_HOST", "127.0.0.1"), port=int(os.environ.get("CYBERPATRIOT_PORT", "5000")), debug=False, threaded=True)

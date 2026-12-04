@@ -11,6 +11,25 @@ done
 shift $((OPTIND - 1))
 (( $# == 0 )) || { printf 'Usage: %s [-a]\n' "$0" >&2; exit 2; }
 
+# The dashboard runs as root so scripts, configuration edits and the privileged
+# backup helper never depend on cached sudo credentials.
+if (( EUID != 0 )); then
+    command -v sudo >/dev/null 2>&1 || {
+        printf 'Dashboard setup error: root is required and sudo is not installed. Run this script as root.\n' >&2
+        exit 1
+    }
+    elevated_args=()
+    (( SKIP_SYSTEM_SETUP )) || elevated_args=(-a)
+    preserved_env='CYBERPATRIOT_HOST,CYBERPATRIOT_PORT,DISPLAY,XAUTHORITY,WAYLAND_DISPLAY'
+    printf 'Restarting setup with sudo to run the dashboard as root.\n'
+    # Keep the port and desktop session so Meld still opens from the root
+    # dashboard, and fall back to a plain sudo when the policy refuses it.
+    if sudo --preserve-env="$preserved_env" true 2>/dev/null; then
+        exec sudo --preserve-env="$preserved_env" bash "$0" ${elevated_args[@]+"${elevated_args[@]}"}
+    fi
+    exec sudo bash "$0" ${elevated_args[@]+"${elevated_args[@]}"}
+fi
+
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 MAIN_DIR="$SCRIPT_DIR/main"
 VENV_DIR="$SCRIPT_DIR/.venv"

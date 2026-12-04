@@ -18,7 +18,8 @@ done
 }
 for file in /etc/login.defs /etc/security/pwquality.conf /etc/security/faillock.conf \
             /etc/pam.d/common-* /usr/share/pam-configs/cyberpatriot-faillock-preauth \
-            /usr/share/pam-configs/cyberpatriot-faillock-authfail; do
+            /usr/share/pam-configs/cyberpatriot-faillock-authfail \
+            /usr/share/pam-configs/faillock_reset; do
     [[ ! -L "$file" && ( ! -e "$file" || -f "$file" ) ]] || {
         log "FAILED: expected regular configuration file: $file"; exit 1;
     }
@@ -27,7 +28,8 @@ done
 # Keep a complete snapshot before package hooks or pam-auth-update alter PAM.
 backup_system_paths /etc/pam.d /etc/login.defs /etc/security /var/lib/pam \
     /usr/share/pam-configs/cyberpatriot-faillock-preauth \
-    /usr/share/pam-configs/cyberpatriot-faillock-authfail
+    /usr/share/pam-configs/cyberpatriot-faillock-authfail \
+    /usr/share/pam-configs/faillock_reset
 backup=$SYSTEM_BACKUP_DIR
 log "Password/PAM configuration backup: $backup"
 [[ -d /etc/security ]] || install -d -m 755 /etc/security
@@ -136,7 +138,7 @@ for file in /etc/login.defs /etc/security/pwquality.conf /etc/security/faillock.
 done
 
 # Let pam-auth-update calculate success jumps around the failure-recording module.
-for profile in cyberpatriot-faillock-preauth cyberpatriot-faillock-authfail; do
+for profile in cyberpatriot-faillock-preauth cyberpatriot-faillock-authfail faillock_reset; do
     audit_file_change "/usr/share/pam-configs/$profile" \
         install -m 644 "$SCRIPT_DIR/pam-configs/$profile" "/usr/share/pam-configs/$profile"
 done
@@ -148,7 +150,7 @@ update_error=0
 # generated policy before restoring/preserving the original stack files, so
 # force the profile merge here to prevent an unattended run from waiting for
 # terminal input.
-update_output=$(DEBIAN_FRONTEND=noninteractive pam-auth-update --force --enable pwquality cyberpatriot-faillock-preauth cyberpatriot-faillock-authfail 2>&1) || update_error=$?
+update_output=$(DEBIAN_FRONTEND=noninteractive pam-auth-update --force --enable pwquality cyberpatriot-faillock-preauth cyberpatriot-faillock-authfail faillock_reset 2>&1) || update_error=$?
 if [[ -n "$update_output" ]]; then log "pam-auth-update: $update_output"; fi
 if ((update_error)) || ! awk -f "$SCRIPT_DIR/check_pam_policy.awk" /etc/pam.d/common-auth /etc/pam.d/common-account /etc/pam.d/common-password; then
     # A refused or partial update must not leave newly generated login stacks active.
@@ -158,7 +160,7 @@ if ((update_error)) || ! awk -f "$SCRIPT_DIR/check_pam_policy.awk" /etc/pam.d/co
     if [[ -d "$pam_backup/files/var/lib/pam" ]]; then
         cp -a "$pam_backup/files/var/lib/pam/." /var/lib/pam/
     fi
-    for profile in cyberpatriot-faillock-preauth cyberpatriot-faillock-authfail; do
+    for profile in cyberpatriot-faillock-preauth cyberpatriot-faillock-authfail faillock_reset; do
         file="/usr/share/pam-configs/$profile"
         if [[ -f "$backup/files$file" ]]; then
             cp -p "$backup/files$file" "$file"
@@ -296,5 +298,6 @@ secure_auth_permissions
 log 'Configured login.defs, pwquality.conf and faillock.conf, creating missing files'
 log 'Password quality enabled: minimum 12 characters with upper/lowercase, digit and special character'
 log 'Local-account lockout enabled: 3 failures in 900 seconds, unlocked after 900 seconds; existing root-lockout policy retained'
+log 'Failed-login counter resets after a successful login (pam_faillock authsucc profile)'
 log 'Password history enabled: previous 5 passwords rejected; complexity enforced for root and other users; null-password authentication disabled'
 log 'Protected existing PAM modules, PAM/security configuration and authentication logs'

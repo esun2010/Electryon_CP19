@@ -129,7 +129,7 @@ secure_service_permissions() {
             done ;;
         apache2)
             secure_tree /etc/apache2 || return 1
-            secure_tree /etc/ssl/private 640 750 || return 1 ;;
+            secure_tree /etc/ssl/private 640 710 || return 1 ;;
         vsftpd)
             for path in /etc/vsftpd.conf /etc/vsftpd.conf.*; do
                 secure_path "$path" 600 || return 1

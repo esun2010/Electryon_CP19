@@ -1,7 +1,6 @@
-Name: Reset lockout on success  
-Default: no  
-Priority: 0  
-Auth-Type: Additional  
-Auth:  
-required   
-pam_faillock.so authsucc 
+Name: CyberPatriot failed-login reset
+Default: no
+Priority: 0
+Auth-Type: Additional
+Auth:
+	sufficient pam_faillock.so authsucc

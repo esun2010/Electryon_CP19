@@ -3,6 +3,7 @@
 {% block body %}
   <div class="page-heading"><h1>{{ page_title }}</h1><p class="file-path">{{ filename }} · {{ relpath }}</p></div>
   <section class="panel editor-panel">
+    {% if request.args.get('required') %}<p class="error-banner">Add your authorized administrators and users before running the scripts. User Management and Kernel Hardening fail without this list.</p>{% endif %}
     <p>{{ instructions }}</p>
     {% if error %}<p class="error-banner">Could not read this file: {{ error }}</p>{% endif %}
     {% if request.args.get('saved') %}<p class="success-banner">Saved to the original input file.</p>{% endif %}

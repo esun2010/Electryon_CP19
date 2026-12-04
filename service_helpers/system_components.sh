@@ -32,7 +32,7 @@ component_main() {
             # Keep ssl-cert access and service-owned keys; remove writable access
             # by other users without recursively changing private-key ownership.
             if [[ -d /etc/ssl/private && ! -L /etc/ssl/private ]]; then
-                secure_path /etc/ssl/private 750 root || return 1
+                secure_path /etc/ssl/private 710 root || return 1
                 listing=$(mktemp) || return 1
                 if ! find -P /etc/ssl/private -xdev -type f -print0 > "$listing"; then
                     rm -f "$listing"; return 1

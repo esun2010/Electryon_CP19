@@ -13,7 +13,7 @@
   </section>
 
   <section class="panel auto-run-panel" aria-labelledby="auto-run-title">
-    <div class="section-heading"><div><h2 id="auto-run-title">Auto-run</h2></div><p>Runs eligible scripts sequentially. User Management, Media Inventory, and cleanup passes are excluded.</p></div>
+    <div class="section-heading"><div><h2 id="auto-run-title">Auto-run</h2></div><p>Runs every first-pass script sequentially, including User Management and Media Inventory. The cleanup passes stay manual: they act only on reviewed logs. Package removal never runs from here.</p></div>
     <div class="script-row" data-auto-run data-status-url="{{ url_for('status', script='auto-run') }}">
       <div class="script-label"><strong>Run all eligible scripts</strong><span>Runs each eligible task in order and keeps its own status and logs.</span></div>
       <div class="run-controls"><span class="status-message" data-status-message>Ready</span><button class="button primary" data-auto-run-url="{{ url_for('auto_run') }}">Run all</button></div>

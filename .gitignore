@@ -12,8 +12,11 @@
 # Generated package/service comparison inventories and findings
 /compare/pkgs/unsafe_pkgs.txt
 /compare/services/unsafe_services.txt
+/compare/systemd_units/unsafe_systemd_units.txt
+/compare/systemd_units/unsafe_systemd_timers.txt
 /compare/compare_pkgs.txt
 /compare/compare_services.txt
+/compare/compare_systemd_units.txt
 
 # Dashboard state
 /main/.webapp_state.json
@@ -43,3 +46,6 @@ htmlcov/
 .DS_Store
 *.swp
 *~
+
+/.freebuff
+/log
