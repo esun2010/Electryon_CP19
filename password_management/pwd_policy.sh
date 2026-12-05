@@ -2,6 +2,7 @@
 set -Eeuo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../config/logging.sh"
+source "$SCRIPT_DIR/../service_helpers/config_settings.sh"
 source "$SCRIPT_DIR/../service_helpers/permissions.sh"
 source "$SCRIPT_DIR/../service_helpers/root_account.sh"
 [[ $EUID == 0 ]] || { echo 'Run this script as root.' >&2; exit 1; }
@@ -72,14 +73,12 @@ done
     log 'FAILED: pam_pwhistory is missing; install the distribution libpam-modules package'; exit 1;
 }
 
+# Change the setting on its existing line, uncommenting the shipped example,
+# and append only keys the file does not define yet.
 set_policy_value() {
     local file="$1" key="$2" value="$3" separator="$4"
     (umask 022; touch "$file") || return 1
-    sed -i "/^[[:space:]]*${key}\([[:space:]=]\|$\)/d" "$file" || return 1
-    if [[ -s "$file" && -n "$(tail -c 1 "$file")" ]]; then
-        printf '\n' >> "$file" || return 1
-    fi
-    printf '%s%s%s\n' "$key" "$separator" "$value" >> "$file"
+    set_config_value "$file" "$key" "$value" "$separator"
 }
 configure_login_defaults() {
     local setting encryption=SHA512

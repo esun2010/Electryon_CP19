@@ -8,6 +8,7 @@
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../config/logging.sh"
 source "$SCRIPT_DIR/../service_helpers/authorized_accounts.sh"
+source "$SCRIPT_DIR/../service_helpers/config_settings.sh"
 source "$SCRIPT_DIR/../service_helpers/distribution.sh"
 SYSCTL_FILE="/etc/sysctl.d/99-zz-hardening.conf"
 SYSCTL_BACKED_UP=0
@@ -49,10 +50,11 @@ ensure_sysctl_file() {
     fi
 }
 
+# Update the setting where it already stands (uncommenting a shipped example)
+# instead of moving it to the bottom or duplicating it.
 write_sysctl_setting() {
     local key="$1" value="$2"
-    sed -i "/^[[:space:]]*${key//./\\.}[[:space:]]*=/d" "$SYSCTL_FILE" || return 1
-    echo "$key = $value" >> "$SYSCTL_FILE"
+    set_config_value "$SYSCTL_FILE" "$key" "$value" " = " || return 1
 }
 
 add_sysctl_setting() {

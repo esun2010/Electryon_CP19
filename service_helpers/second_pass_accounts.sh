@@ -92,6 +92,7 @@ reassign_uid_zero_users() {
             restore_passwd_backup || return 1
             return 1
         fi
+        UID_ZERO_CHANGES[$name]=$next_uid
         log "CORRECTED UID-zero account: $name now uses available UID $next_uid via vipw; username, GID, home, shell, and group memberships were preserved; backup=$backup_dir"
         ACCOUNT_RECORDS=$(local_account_records) || {
             log 'FAILED rereading the account database after vipw; restoring backup'
@@ -158,23 +159,59 @@ has_admin_access() {
     return 1
 }
 
+# Unsafe identity report. The /etc/passwd and /etc/group snapshots are passed
+# in so the findings show the accounts as they were before any UID-0 correction;
+# UID_ZERO_CHANGES then annotates each corrected account with its new UID.
+write_unsafe_users_report() {
+    local target="$1" accounts="$2" groups="$3" temporary name uid
+    temporary=$(mktemp "$target.XXXXXX") || return 1
+    if ! {
+        printf '# Unsafe local accounts: UID 0 accounts, duplicate UIDs, duplicate usernames, duplicate GIDs and duplicate group names.\n'
+        printf '# UID 0 accounts (root is expected): username<TAB>UID<TAB>result\n'
+        while IFS=: read -r name _ uid _; do
+            [[ "$uid" == 0 ]] || continue
+            if [[ -n "${UID_ZERO_CHANGES[$name]:-}" ]]; then
+                printf '%s\t%s\tchanged to UID %s\n' "$name" "$uid" "${UID_ZERO_CHANGES[$name]}"
+            else
+                printf '%s\t%s\n' "$name" "$uid"
+            fi
+        done <<< "$accounts"
+        printf '# Duplicate UIDs: UID<TAB>accounts sharing it\n'
+        awk -F: '{ names[$3] = names[$3] " " $1; seen[$3]++ }
+            END { for (uid in seen) if (seen[uid] > 1) print uid "\t" substr(names[uid], 2) }' <<< "$accounts" | sort -n
+        printf '# Duplicate usernames:\n'
+        cut -d: -f1 <<< "$accounts" | sort | uniq -d
+        printf '# Duplicate GIDs: GID<TAB>groups sharing it\n'
+        awk -F: '{ names[$3] = names[$3] " " $1; seen[$3]++ }
+            END { for (gid in seen) if (seen[gid] > 1) print gid "\t" substr(names[gid], 2) }' <<< "$groups" | sort -n
+        printf '# Duplicate group names:\n'
+        cut -d: -f1 <<< "$groups" | sort | uniq -d
+    } > "$temporary"; then
+        rm -f "$temporary"; return 1
+    fi
+    chmod 644 "$temporary" || { rm -f "$temporary"; return 1; }
+    mv "$temporary" "$target" || { rm -f "$temporary"; return 1; }
+}
+
 account_review() {
-    local users="$SECOND_ROOT/log/unauth_users(2).txt" admins="$SECOND_ROOT/log/unauth_admins(2).txt" uid_zero="$SECOND_ROOT/log/uid_zero_users.txt"
-    local name uid gid shell status tmp_users tmp_admins
-    prepare_review_logs "$users" "$admins" "$uid_zero" || return 1
+    local users="$SECOND_ROOT/log/unauth_users(2).txt" admins="$SECOND_ROOT/log/unauth_admins(2).txt"
+    local unsafe="$SECOND_ROOT/log/unsafe_users.txt"
+    local name uid gid shell status tmp_users tmp_admins found_accounts found_groups
+    prepare_review_logs "$users" "$admins" "$unsafe" || return 1
+    # Record the unsafe identities before UID-0 accounts are corrected, then
+    # rewrite the report so each changed account shows its new UID.
+    found_accounts=$(local_account_records) || return 1
+    found_groups=$(cat /etc/group) || return 1
+    write_unsafe_users_report "$unsafe" "$found_accounts" "$found_groups" || return 1
     reassign_uid_zero_users || return 1
     load_authorized_accounts || return 1
     tmp_users=$(mktemp "$users.XXXXXX") || return 1
     tmp_admins=$(mktemp "$admins.XXXXXX") || return 1
-    local tmp_uid_zero
-    tmp_uid_zero=$(mktemp "$uid_zero.XXXXXX") || return 1
     printf '# Second-pass user deletion candidates: username<TAB>UID. Remove or comment out lines to retain accounts.\n' > "$tmp_users"
     printf '# Second-pass administrator revocation candidates: username<TAB>UID. Remove or comment out lines to retain administrator access.\n' > "$tmp_admins"
-    printf '# Accounts with UID 0. Review each entry; root is expected.\n' > "$tmp_uid_zero"
     while IFS=: read -r name _ uid gid _ _ shell; do
         [[ -n "$name" && "$name" != root ]] || continue
         [[ "$uid" =~ ^[0-9]+$ ]] || return 1
-        if ((uid == 0)); then printf '%s\t%s\n' "$name" "$uid" >> "$tmp_uid_zero"; fi
         if [[ -z "${AUTH_USERS[$name]:-}" ]] && { ((uid == 0)) || { ((uid != 65534)) && [[ "$shell" != */nologin && "$shell" != */false && "$shell" != */sync && "$shell" != */halt && "$shell" != */shutdown ]]; }; }; then
             printf '%s\t%s\n' "$name" "$uid" >> "$tmp_users"
         elif [[ -z "${AUTH_ADMINS[$name]:-}" ]]; then
@@ -183,9 +220,10 @@ account_review() {
             ((status)) || printf '%s\t%s\n' "$name" "$uid" >> "$tmp_admins"
         fi
     done <<< "$ACCOUNT_RECORDS"
-    chmod 644 "$tmp_users" "$tmp_admins" "$tmp_uid_zero" || return 1
-    mv "$tmp_users" "$users" && mv "$tmp_admins" "$admins" && mv "$tmp_uid_zero" "$uid_zero" || return 1
-    log "AUDIT complete: review $users and $admins, then run main/run_all_2.sh; all non-root UID-zero accounts were reassigned automatically when present"
+    chmod 644 "$tmp_users" "$tmp_admins" || return 1
+    mv "$tmp_users" "$users" && mv "$tmp_admins" "$admins" || return 1
+    write_unsafe_users_report "$unsafe" "$found_accounts" "$found_groups" || return 1
+    log "AUDIT complete: review $users, $admins and $unsafe, then run main/run_all_2.sh; all non-root UID-zero accounts were reassigned automatically when present"
 }
 
 load_review_candidates() {
@@ -311,3 +349,4 @@ account_cleanup() {
 }
 
 declare -A AUTH_USERS=() AUTH_ADMINS=()
+declare -gA UID_ZERO_CHANGES=()
