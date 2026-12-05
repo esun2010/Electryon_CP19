@@ -23,6 +23,8 @@ from flask import Flask, abort, jsonify, redirect, render_template, request, ses
 ROOT = Path(__file__).resolve().parents[1]
 STATE_PATH = ROOT / "main" / ".webapp_state.json"
 BACKUP_ROOT = Path(os.environ.get("CYBERPATRIOT_WEB_BACKUP_DIR", Path.home() / ".local/share/cyberpatriot/config-backups")).expanduser()
+# Reference copies for the Home Viewer, stored relative to a user's home directory.
+HOME_BASELINE_ROOT = ROOT / "baseline" / "home_viewer"
 HELPER_PATH = ROOT / "main" / "dashboard_file_ops.py"
 STATE_LOCK = threading.RLock()
 RUNS: dict[str, dict[str, Any]] = {}
@@ -365,24 +367,68 @@ def _home_viewer_roots() -> dict[str, Path]:
     return {name: path for name, path in roots.items() if path.is_dir() and not path.is_symlink()}
 
 
+def _home_baseline_files() -> set[str]:
+    """Paths (relative to a home directory) that have a reference copy."""
+    root = HOME_BASELINE_ROOT
+    if not root.is_dir() or root.is_symlink():
+        return set()
+    files = set()
+    for path in root.rglob("*"):
+        if path.is_file() and not path.is_symlink():
+            files.add(path.relative_to(root).as_posix())
+    return files
+
+
+def _home_file_modified(home_root: Path, rel: str, baseline_files: set[str]) -> bool:
+    """True only when both the home file and its reference copy exist and differ."""
+    if rel not in baseline_files:
+        return False
+    baseline = HOME_BASELINE_ROOT / rel
+    current = home_root / rel
+    if baseline.is_symlink() or current.is_symlink():
+        return False
+    try:
+        if not baseline.is_file() or not current.is_file():
+            return False
+        # Compare the bytes directly: an unreadable file must never be guessed
+        # at from its size, and identical files may be large.
+        with baseline.open("rb") as reference, current.open("rb") as candidate:
+            while True:
+                expected = reference.read(65536)
+                actual = candidate.read(65536)
+                if expected != actual:
+                    return True
+                if not expected:
+                    return False
+    except OSError:
+        return False
+
+
+def _home_viewer_walk(directory: Path, root: Path, baseline_files: set[str]) -> list[dict[str, Any]]:
+    entries = []
+    try:
+        children = sorted(directory.iterdir(), key=lambda item: (not item.is_dir(), item.name.casefold()))
+    except OSError:
+        return entries
+    for item in children:
+        rel = item.relative_to(root).as_posix()
+        if item.is_symlink():
+            entries.append({"name": item.name, "path": rel, "kind": "link"})
+        elif item.is_dir():
+            entries.append({"name": item.name, "path": rel, "kind": "dir", "children": _home_viewer_walk(item, root, baseline_files)})
+        elif item.is_file():
+            entry = {"name": item.name, "path": rel, "kind": "file"}
+            if _home_file_modified(root, rel, baseline_files):
+                entry["modified"] = True
+            entries.append(entry)
+    return entries
+
+
 @app.get("/api/home-viewer/tree")
 def home_viewer_tree_api():
     roots = _home_viewer_roots()
-    def walk(directory: Path, root: Path) -> list[dict[str, Any]]:
-        entries = []
-        try:
-            children = sorted(directory.iterdir(), key=lambda item: (not item.is_dir(), item.name.casefold()))
-        except OSError:
-            return entries
-        for item in children:
-            if item.is_symlink():
-                entries.append({"name": item.name, "path": item.relative_to(root).as_posix(), "kind": "link"})
-            elif item.is_dir():
-                entries.append({"name": item.name, "path": item.relative_to(root).as_posix(), "kind": "dir", "children": walk(item, root)})
-            elif item.is_file():
-                entries.append({"name": item.name, "path": item.relative_to(root).as_posix(), "kind": "file"})
-        return entries
-    return jsonify({name: walk(root, root) for name, root in roots.items()})
+    baseline_files = _home_baseline_files()
+    return jsonify({name: _home_viewer_walk(root, root, baseline_files) for name, root in roots.items()})
 
 
 @app.get("/api/home-viewer/file")

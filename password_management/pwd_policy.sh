@@ -115,7 +115,7 @@ configure_existing_account_aging
 lock_root_password || exit 1
 configure_pwquality() {
     local setting
-    for setting in minlen:12 dcredit:-1 ucredit:-1 lcredit:-1 ocredit:-1 \
+    for setting in minlen:14 dcredit:-1 ucredit:-1 lcredit:-1 ocredit:-1 \
         difok:4 maxrepeat:3 dictcheck:1 usercheck:1 enforcing:1; do
         set_policy_value /etc/security/pwquality.conf "${setting%%:*}" "${setting#*:}" ' = ' || return 1
     done
@@ -295,7 +295,7 @@ for file in /etc/pam.d/common-*; do
 done
 secure_auth_permissions
 log 'Configured login.defs, pwquality.conf and faillock.conf, creating missing files'
-log 'Password quality enabled: minimum 12 characters with upper/lowercase, digit and special character'
+log 'Password quality enabled: minimum 14 characters with upper/lowercase, digit and special character'
 log 'Local-account lockout enabled: 3 failures in 900 seconds, unlocked after 900 seconds; existing root-lockout policy retained'
 log 'Failed-login counter resets after a successful login (pam_faillock authsucc profile)'
 log 'Password history enabled: previous 5 passwords rejected; complexity enforced for root and other users; null-password authentication disabled'

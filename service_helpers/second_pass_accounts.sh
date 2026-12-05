@@ -54,53 +54,128 @@ restore_passwd_backup() {
     log "RESTORED /etc/passwd from $backup after a failed UID correction"
 }
 
+# Primary groups that are safe to assign to a non-root account. GID 0 is the
+# root group, so it is never chosen.
+next_safe_primary_gid() {
+    local name="$1" candidate gid
+    for candidate in "$name" users nogroup; do
+        getent group "$candidate" >/dev/null 2>&1 || continue
+        gid=$(getent group "$candidate" | awk -F: '{ print $3; exit }')
+        [[ "$gid" =~ ^[0-9]+$ ]] || continue
+        ((gid != 0)) || continue
+        printf '%s\n' "$gid"
+        return 0
+    done
+    return 1
+}
+
+# vipw runs $EDITOR through the shell, so a wrapper keeps working even when the
+# helper lost its execute bit (for example a repository copied from an archive).
+vipw_editor_wrapper() {
+    local python wrapper
+    python=$(command -v python3) || return 1
+    wrapper=$(mktemp "${TMPDIR:-/tmp}/cyberpatriot-vipw-editor.XXXXXX") || return 1
+    if ! printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$python" "$SECOND_ROOT/service_helpers/vipw_uid_editor.py" > "$wrapper" \
+        || ! chmod 700 "$wrapper"; then
+        rm -f "$wrapper"
+        return 1
+    fi
+    printf '%s\n' "$wrapper"
+}
+
+# Fallback for environments where vipw cannot run at all.
+correct_identity_with_usermod() {
+    local name="$1" uid="$2" gid="$3" group record actual_uid actual_gid
+    command -v usermod >/dev/null 2>&1 || return 1
+    if [[ -n "$gid" ]]; then
+        group=$(getent group "$gid" 2>/dev/null | awk -F: '{ print $1; exit }')
+        [[ -n "$group" ]] || return 1
+        usermod -u "$uid" -g "$group" "$name" || return 1
+    else
+        usermod -u "$uid" "$name" || return 1
+    fi
+    record=$(local_account_records | awk -F: -v name="$name" '$1 == name { print $3 ":" $4; exit }')
+    IFS=: read -r actual_uid actual_gid <<< "$record"
+    [[ "$actual_uid" == "$uid" ]] || return 1
+    [[ -z "$gid" || "$actual_gid" == "$gid" ]]
+}
+
 reassign_uid_zero_users() {
-    local name uid next_uid metadata_before metadata_after editor validator
+    local name uid gid next_uid next_gid wrapper metadata_before metadata_after editor validator
+    local -a check
     editor="$SECOND_ROOT/service_helpers/vipw_uid_editor.py"
-    validator="$SECOND_ROOT/service_helpers/vipw_uid_editor.py"
-    [[ -x "$editor" && -f "$editor" ]] || { log "FAILED: vipw editor helper is unavailable: $editor"; return 1; }
+    validator="$editor"
+    [[ -f "$editor" && -r "$editor" ]] || { log "FAILED: vipw editor helper is unavailable: $editor"; return 1; }
     ACCOUNT_RECORDS=$(local_account_records) || return 1
     if ! awk -F: '$3 == 0 && $1 != "root" { found=1 } END { exit !found }' <<< "$ACCOUNT_RECORDS"; then
-        log 'UID-zero audit complete: root is the only UID-zero account'
+        log 'Identity audit complete: root is the only UID-zero account'
         return 0
     fi
     command -v vipw >/dev/null 2>&1 || { log 'FAILED: vipw is required to correct non-root UID-zero accounts'; return 1; }
     command -v python3 >/dev/null 2>&1 || { log 'FAILED: python3 is required to validate vipw account changes'; return 1; }
-    metadata_before=$(passwd_metadata) || { log 'FAILED reading /etc/passwd ownership and permissions'; return 1; }
-    backup_account_databases || return 1
+    wrapper=$(vipw_editor_wrapper) || { log 'FAILED creating the vipw editor wrapper'; return 1; }
+    metadata_before=$(passwd_metadata) || { rm -f "$wrapper"; log 'FAILED reading /etc/passwd ownership and permissions'; return 1; }
+    backup_account_databases || { rm -f "$wrapper"; return 1; }
     local backup_dir="$SYSTEM_BACKUP_DIR"
-    while IFS=: read -r name _ uid _ _ _ _; do
+    while IFS=: read -r name _ uid gid _ _ _; do
         [[ "$name" != root && "$uid" == 0 ]] || continue
-        next_uid=$(next_available_account_uid) || { log "FAILED finding an available UID for $name"; restore_passwd_backup || return 1; return 1; }
-        if ! CP_VIPW_USERNAME="$name" CP_VIPW_UID="$next_uid" EDITOR="$editor" VISUAL="$editor" vipw; then
-            log "FAILED vipw correction for non-root UID-zero account $name; backup=$backup_dir"
+        next_uid=$(next_available_account_uid) || {
+            rm -f "$wrapper"
+            log "FAILED finding an available UID for $name"
             restore_passwd_backup || return 1
             return 1
+        }
+        next_gid=''
+        if [[ "$gid" == 0 ]]; then
+            if ! next_gid=$(next_safe_primary_gid "$name"); then
+                next_gid=''
+                log "WARNING: no non-root primary group is available for $name; its primary GID stays 0"
+            fi
         fi
-        if ! python3 "$validator" --validate /etc/passwd "$name" "$next_uid"; then
+        check=(--validate /etc/passwd --user "$name" --uid "$next_uid")
+        [[ -z "$next_gid" ]] || check+=(--gid "$next_gid")
+        if ! CP_VIPW_USERNAME="$name" CP_VIPW_UID="$next_uid" CP_VIPW_GID="$next_gid" EDITOR="$wrapper" VISUAL="$wrapper" vipw; then
+            log "FAILED vipw correction for non-root UID-zero account $name; retrying with usermod; backup=$backup_dir"
+            if ! correct_identity_with_usermod "$name" "$next_uid" "$next_gid"; then
+                rm -f "$wrapper"
+                log "FAILED correcting $name with vipw or usermod; backup=$backup_dir; change its UID manually with usermod -u <uid> $name"
+                restore_passwd_backup || return 1
+                return 1
+            fi
+        fi
+        if ! python3 "$validator" "${check[@]}"; then
+            rm -f "$wrapper"
             log "FAILED validating /etc/passwd after correcting $name; restoring the pre-remediation backup"
             restore_passwd_backup || return 1
             return 1
         fi
         metadata_after=$(passwd_metadata) || {
-            log 'FAILED reading /etc/passwd metadata after vipw; restoring backup'
+            rm -f "$wrapper"
+            log 'FAILED reading /etc/passwd metadata after the correction; restoring backup'
             restore_passwd_backup || return 1
             return 1
         }
         if [[ "$metadata_after" != "$metadata_before" ]]; then
-            log "FAILED: vipw changed /etc/passwd ownership or permissions (before=$metadata_before after=$metadata_after); restoring backup"
+            rm -f "$wrapper"
+            log "FAILED: the correction changed /etc/passwd ownership or permissions (before=$metadata_before after=$metadata_after); restoring backup"
             restore_passwd_backup || return 1
             return 1
         fi
         UID_ZERO_CHANGES[$name]=$next_uid
-        log "CORRECTED UID-zero account: $name now uses available UID $next_uid via vipw; username, GID, home, shell, and group memberships were preserved; backup=$backup_dir"
+        if [[ -n "$next_gid" ]]; then
+            log "CORRECTED UID-zero account: $name now uses available UID $next_uid and primary GID $next_gid; username, home, shell, and supplementary groups were preserved; backup=$backup_dir"
+        else
+            log "CORRECTED UID-zero account: $name now uses available UID $next_uid; username, GID, home, shell, and group memberships were preserved; backup=$backup_dir"
+        fi
         ACCOUNT_RECORDS=$(local_account_records) || {
-            log 'FAILED rereading the account database after vipw; restoring backup'
+            rm -f "$wrapper"
+            log 'FAILED rereading the account database after the correction; restoring backup'
             restore_passwd_backup || return 1
             return 1
         }
     done <<< "$ACCOUNT_RECORDS"
-    if ! python3 "$validator" --validate-final /etc/passwd; then
+    rm -f "$wrapper"
+    if ! python3 "$validator" --validate /etc/passwd --final; then
         log 'FAILED final validation: /etc/passwd is invalid or a non-root UID-zero account remains; restoring the pre-remediation backup'
         restore_passwd_backup || return 1
         return 1
@@ -248,14 +323,17 @@ write_unsafe_users_report() {
 account_review() {
     local users="$SECOND_ROOT/log/unauth_users(2).txt" admins="$SECOND_ROOT/log/unauth_admins(2).txt"
     local unsafe="$SECOND_ROOT/log/unsafe_users.txt"
-    local name uid gid shell status tmp_users tmp_admins found_accounts found_groups
+    local name uid gid shell status tmp_users tmp_admins found_accounts found_groups correction_status=0
     prepare_review_logs "$users" "$admins" "$unsafe" || return 1
     # Record the unsafe identities before UID-0 accounts are corrected, then
     # rewrite the report so each changed account shows its new UID.
     found_accounts=$(local_account_records) || return 1
     found_groups=$(cat /etc/group) || return 1
     write_unsafe_users_report "$unsafe" "$found_accounts" "$found_groups" || return 1
-    reassign_uid_zero_users || return 1
+    if ! reassign_uid_zero_users; then
+        correction_status=1
+        log 'FAILED: automatic UID-zero correction did not complete; continuing the audit so the affected accounts are still reported'
+    fi
     load_authorized_accounts || return 1
     tmp_users=$(mktemp "$users.XXXXXX") || return 1
     tmp_admins=$(mktemp "$admins.XXXXXX") || return 1
@@ -275,7 +353,12 @@ account_review() {
     chmod 644 "$tmp_users" "$tmp_admins" || return 1
     mv "$tmp_users" "$users" && mv "$tmp_admins" "$admins" || return 1
     write_unsafe_users_report "$unsafe" "$found_accounts" "$found_groups" || return 1
-    log "AUDIT complete: review $users, $admins and $unsafe, then run main/run_all_2.sh; all non-root UID-zero accounts were reassigned automatically when present"
+    if ((correction_status)); then
+        log "AUDIT complete with a FAILED UID-zero correction: review $users, $admins and $unsafe, correct any remaining non-root UID 0 account with usermod -u <uid> <name>, then run main/run_all_2.sh"
+    else
+        log "AUDIT complete: review $users, $admins and $unsafe, then run main/run_all_2.sh; non-root UID-zero accounts, including a root primary group, were corrected automatically when present"
+    fi
+    return "$correction_status"
 }
 
 load_review_candidates() {

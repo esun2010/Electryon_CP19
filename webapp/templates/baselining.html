@@ -29,6 +29,7 @@
     <h2>{% if area == 'bin' %}Collected binaries{% elif area == 'serv' %}{{ service|title }} configuration{% else %}Configuration{% endif %}</h2>
     <div id="tree"></div>
   </aside>
+  <div class="baseline-splitter" id="tree-splitter" role="separator" aria-orientation="vertical" aria-label="Resize the file list" title="Drag or use the left/right arrow keys to resize the file list" tabindex="0"></div>
   <section class="baseline-work panel">
     <div class="diff-head">
       <div class="diff-selection">
@@ -58,6 +59,7 @@
         <textarea id="current" spellcheck="false" hidden></textarea>
       </div>
     </div>
+    <div class="baseline-splitter horizontal" id="content-splitter" role="separator" aria-orientation="horizontal" aria-label="Resize the file content" title="Drag or use the up/down arrow keys to resize the file content" tabindex="0"></div>
   </section>
 </div>
 <section class="panel baseline-file-list" aria-labelledby="file-list-heading">
@@ -69,4 +71,4 @@
 </section>
 {% endif %}
 {% endblock %}
-{% block scripts %}{% if area != 'serv' or service %}<script src="{{ url_for('static', filename='baseline.js') }}"></script>{% endif %}{% endblock %}
+{% block scripts %}{% if area != 'serv' or service %}<script src="{{ url_for('static', filename='baseline.js') }}"></script><script src="{{ url_for('static', filename='baseline_resize.js') }}"></script>{% endif %}{% endblock %}

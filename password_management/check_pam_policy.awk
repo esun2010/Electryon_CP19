@@ -11,10 +11,10 @@
     sub(/ $/, "", line)
     if ((FILENAME ~ /common-auth$/ && $1 != "auth") ||
         (FILENAME ~ /common-account$/ && $1 != "account") ||
-        (FILENAME ~ /common-password$/ && $1 != "password")) bad=1
+        (FILENAME ~ /common-password$/ && $1 != "password")) mark_bad()
     if ($1 == "auth") {
         auth++
-        if (strict && FILENAME ~ /common-auth$/ && $0 ~ /pam_unix\.so/ && $0 ~ /(^|[[:space:]])nullok(_secure)?([[:space:]]|$)/) bad=1
+        if (strict && FILENAME ~ /common-auth$/ && $0 ~ /pam_unix\.so/ && $0 ~ /(^|[[:space:]])nullok(_secure)?([[:space:]]|$)/) mark_bad()
         if ($0 ~ /pam_faillock\.so/) faillock_auth++
     }
     if ($1 == "account") {
@@ -25,22 +25,35 @@
         if ($0 ~ /pam_pwquality\.so/) {
             quality++
             quality_line=password
-            if (line !~ /^password (requisite|required) pam_pwquality\.so( |$)/) bad=1
-            if (strict && line !~ /(^| )enforce_for_root( |$)/) bad=1
-            # retry affects prompting only. All policy values must come from the file.
-            for (i=4; i<=NF; i++) if ($i !~ /^retry=[1-9][0-9]*$/) bad=1
+            if (line !~ /^password (requisite|required) pam_pwquality\.so( |$)/) mark_bad()
+            if (strict && line !~ /(^| )enforce_for_root( |$)/) mark_bad()
+            # retry affects prompting only and enforce_for_root is a boolean flag
+            # this script adds itself; every other option would be an inline
+            # policy value that overrides the setting in the config file.
+            for (i=4; i<=NF; i++) if ($i != "enforce_for_root" && $i !~ /^retry=[1-9][0-9]*$/) mark_bad()
         }
         if ($0 ~ /pam_pwhistory\.so/) {
             history++
             history_line=password
-            if ($0 !~ /remember=5/ || $0 !~ /use_authtok/ || $0 !~ /enforce_for_root/) bad=1
+            # The managed stack is created later in this run; only the final
+            # strict check may require its exact options.
+            if (strict && ($0 !~ /remember=5/ || $0 !~ /use_authtok/ || $0 !~ /enforce_for_root/)) mark_bad()
         }
         if ($0 ~ /pam_unix\.so/) unix_line=password
     }
 }
+# Remember the first offending line so the failure can name it.
+function mark_bad() {
+    if (badline == "") badline = FILENAME ":" FNR ": " $0
+    bad = 1
+}
 END {
     if (!faillock_auth || !faillock_account || !quality || bad) {
         print "PAM policy validation failed: failed-login, password quality, or null-password modules need review" > "/dev/stderr"
+        if (!faillock_auth) print "  missing: an auth line for pam_faillock.so in the common-auth stack" > "/dev/stderr"
+        if (!faillock_account) print "  missing: an account line for pam_faillock.so in the common-account stack" > "/dev/stderr"
+        if (!quality) print "  missing: a password line for pam_pwquality.so in the common-password stack" > "/dev/stderr"
+        if (badline != "") print "  rejected: " badline > "/dev/stderr"
         exit 1
     }
     if (unix_line && quality_line >= unix_line) {

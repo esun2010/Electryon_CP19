@@ -133,3 +133,12 @@ textarea:focus { border-color: white; box-shadow: 0 0 0 2px rgba(255,255,255,.13
 .baseline-file-list{margin-top:12px}.baseline-file-list textarea{box-sizing:border-box;min-height:220px;height:auto;white-space:pre;overflow:auto;font:13px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
 .current-file-heading{display:flex;align-items:center;gap:7px}.current-file-heading h3{margin:4px 0}.copy-current-button{min-height:23px;padding:2px 7px;font-size:.72rem;line-height:1.1}
 .baseline-toolbar{flex-wrap:wrap}.tree-directory-row{display:flex;align-items:flex-start;gap:6px}.tree-directory-row>details{flex:1;min-width:0}.tree-row .tree-hide-button,.tree-directory-row>.tree-hide-button{background:transparent;border:1px solid var(--border);border-radius:5px;color:var(--muted);font:inherit;font-size:.78rem;padding:2px 6px;cursor:pointer}.tree-row .tree-hide-button:hover,.tree-directory-row>.tree-hide-button:hover{color:var(--text);border-color:var(--text)}
+.baseline-layout{grid-template-columns:var(--tree-width,26%) 10px minmax(0,1fr)}
+.baseline-splitter{align-self:stretch;min-height:120px;background:rgba(255,255,255,.16);border-radius:6px;cursor:col-resize;touch-action:none}
+.baseline-splitter:hover,.baseline-splitter:focus-visible{background:rgba(255,255,255,.45);outline:none}
+.baseline-splitter.horizontal{width:100%;height:10px;min-height:10px;margin-top:10px;cursor:row-resize}
+body.baseline-resizing{user-select:none;cursor:col-resize}
+body.baseline-resizing.baseline-resizing-rows{cursor:row-resize}
+body.baseline-resizing *{cursor:inherit!important}
+.diff-view,#current{height:var(--diff-height,62vh)}
+@media(max-width:800px){.baseline-splitter{display:none}.baseline-layout{grid-template-columns:minmax(0,1fr)}}
