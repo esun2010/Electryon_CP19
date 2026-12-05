@@ -126,6 +126,97 @@ cis_check_time_sync() {
     return 1
 }
 
+# Active server/pool/peer lines from the chrony configuration and drop-ins.
+cis_chrony_sources() {
+    local file line found=0
+    for file in /etc/chrony/chrony.conf /etc/chrony/conf.d/*.conf \
+        /etc/chrony/sources.d/*.sources; do
+        [[ -f $file && -r $file ]] || continue
+        while IFS= read -r line || [[ -n $line ]]; do
+            line=${line%%#*}
+            line=${line#"${line%%[![:space:]]*}"}
+            line=${line%"${line##*[![:space:]]}"}
+            [[ $line =~ ^(server|pool|peer)[[:space:]] ]] || continue
+            printf '%s\n' "$line"
+            found=1
+        done < "$file"
+    done
+    ((found))
+}
+
+cis_check_chrony_timeserver() {
+    local sources other active=
+    # chrony's configuration only matters while chrony is the service in use.
+    if other=$(cis_time_sync_other_than chrony); then
+        printf 'chrony is not in use; %s provides time synchronization\n' "$other"
+        return 0
+    fi
+    active=$(cis_time_sync_active_unit) || active=
+    if [[ $active != chrony && $active != chronyd ]] && ! cis_package_installed chrony; then
+        printf 'chrony is not installed or in use\n'
+        return 1
+    fi
+    sources=$(cis_chrony_sources) || {
+        printf 'chrony has no server, pool or peer configured\n'
+        return 1
+    }
+    printf 'timeservers: %s\n' "$(cis_preview <<< "$sources")"
+    return 0
+}
+
+cis_check_chrony_user() {
+    local pid user other
+    if other=$(cis_time_sync_other_than chrony); then
+        printf 'chrony is not in use; %s provides time synchronization\n' "$other"
+        return 0
+    fi
+    command -v ps >/dev/null 2>&1 || { printf 'ps is unavailable\n'; return 2; }
+    # Ubuntu starts a root chronyd-starter that drops to _chrony, so read the
+    # daemon process itself rather than the unit's main PID.
+    user=$(ps -eo user=,comm= 2>/dev/null | awk '$2 == "chronyd" { print $1; exit }')
+    if [[ -z $user ]] && command -v systemctl >/dev/null 2>&1; then
+        pid=$(systemctl show -p MainPID --value chrony 2>/dev/null) || pid=
+        [[ $pid =~ ^[1-9][0-9]*$ ]] || pid=$(systemctl show -p MainPID --value chronyd 2>/dev/null) || pid=
+        if [[ $pid =~ ^[1-9][0-9]*$ ]]; then
+            user=$(ps -o user= -p "$pid" 2>/dev/null | tr -d '[:space:]') || user=
+        fi
+    fi
+    [[ -n $user ]] || { printf 'chrony is not running\n'; return 1; }
+    if [[ $user == _chrony ]]; then
+        printf 'chronyd runs as %s\n' "$user"
+        return 0
+    fi
+    printf 'chronyd runs as %s (expected _chrony)\n' "$user"
+    return 1
+}
+
+cis_check_chrony_service() {
+    local detail other
+    if other=$(cis_time_sync_other_than chrony); then
+        printf 'chrony is not in use; %s is the active service\n' "$other"
+        return 0
+    fi
+    command -v systemctl >/dev/null 2>&1 || { printf 'systemctl is unavailable\n'; return 2; }
+    detail=$(cis_unit_active_enabled chrony) && { printf '%s\n' "$detail"; return 0; }
+    detail=$(cis_unit_active_enabled chronyd) && { printf '%s\n' "$detail"; return 0; }
+    printf '%s\n' "$detail"
+    return 1
+}
+
+cis_net_telnet_server() {
+    local detail status
+    detail=$(cis_service_unused 'telnet server' '23' \
+        'telnet telnetd inetutils-telnetd telnetd-ssl krb5-telnetd')
+    status=$?
+    ((status == 0)) || { printf '%s\n' "$detail"; return "$status"; }
+    if cis_package_installed telnetd || cis_package_installed inetutils-telnetd; then
+        printf 'a telnet server package is installed\n'
+        return 1
+    fi
+    printf '%s\n' "$detail"
+    return 0
+}
+
 cis_check_cron_service() {
     local unit
     command -v systemctl >/dev/null 2>&1 || { printf 'systemctl is unavailable\n'; return 2; }
@@ -155,26 +246,30 @@ cis_check_at_binary() {
     cis_file_access "$path" 0137 root
 }
 
-cis_register lesser 2.1.1 'autofs not in use' cis_net_autofs
-cis_register lesser 2.1.2 'Avahi daemon not in use' cis_net_avahi
-cis_register lesser 2.1.5 'dnsmasq not in use' cis_net_dnsmasq
-cis_register lesser 2.1.11 'OpenSSH server not in use' cis_net_openssh
-cis_register lesser 2.1.12 'Print server not in use' cis_net_print
-cis_register lesser 2.1.18 'Web proxy server not in use' cis_net_proxy
-cis_register lesser 2.1.21 'X window server not in use' cis_check_x_server
-cis_register lesser 2.1.22 'Mail transfer agents local-only' cis_check_mta_local_only
-cis_register lesser 2.2.1 'NIS client not installed' cis_net_nis_client
-cis_register lesser 2.2.3 'talk client not installed' cis_net_talk_client
-cis_register lesser 2.2.5 'LDAP client not installed' cis_net_ldap_client
-cis_register lesser 2.2.6 'FTP client not installed' cis_net_ftp_client
-cis_register lesser 2.3.1.1 'Single time synchronization daemon in use' cis_check_time_sync
-cis_register lesser 2.4.1.1 'cron daemon enabled and active' cis_check_cron_service
-cis_register lesser 2.4.1.2 'Access to /etc/crontab configured' cis_check_crontab
-cis_register lesser 2.4.1.3 'Access to /etc/cron.hourly configured' cis_check_cron_directory /etc/cron.hourly
-cis_register lesser 2.4.1.4 'Access to /etc/cron.daily configured' cis_check_cron_directory /etc/cron.daily
-cis_register lesser 2.4.1.5 'Access to /etc/cron.weekly configured' cis_check_cron_directory /etc/cron.weekly
-cis_register lesser 2.4.1.6 'Access to /etc/cron.monthly configured' cis_check_cron_directory /etc/cron.monthly
-cis_register lesser 2.4.1.7 'Access to /etc/cron.yearly configured' cis_check_cron_directory /etc/cron.yearly
-cis_register lesser 2.4.1.8 'Access to /etc/cron.d configured' cis_check_cron_directory /etc/cron.d
-cis_register lesser 2.4.1.9 'Access to crontab configured' cis_check_crontab_binary
-cis_register lesser 2.4.2.1 'Access to at configured' cis_check_at_binary
+cis_register lesser 'autofs not in use' cis_net_autofs
+cis_register lesser 'Avahi daemon not in use' cis_net_avahi
+cis_register lesser 'dnsmasq not in use' cis_net_dnsmasq
+cis_register lesser 'OpenSSH server not in use' cis_net_openssh
+cis_register lesser 'Print server not in use' cis_net_print
+cis_register lesser 'Web proxy server not in use' cis_net_proxy
+cis_register lesser 'X window server not in use' cis_check_x_server
+cis_register lesser 'Mail transfer agents local-only' cis_check_mta_local_only
+cis_register lesser 'NIS client not installed' cis_net_nis_client
+cis_register lesser 'talk client not installed' cis_net_talk_client
+cis_register lesser 'LDAP client not installed' cis_net_ldap_client
+cis_register lesser 'FTP client not installed' cis_net_ftp_client
+cis_register lesser 'Telnet server services not in use' cis_net_telnet_server
+cis_register lesser 'Single time synchronization daemon in use' cis_check_time_sync
+cis_register lesser 'chrony uses an authorized timeserver' cis_check_chrony_timeserver
+cis_register lesser 'chrony runs as _chrony' cis_check_chrony_user
+cis_register lesser 'chrony enabled and running' cis_check_chrony_service
+cis_register lesser 'cron daemon enabled and active' cis_check_cron_service
+cis_register lesser 'Access to /etc/crontab configured' cis_check_crontab
+cis_register lesser 'Access to /etc/cron.hourly configured' cis_check_cron_directory /etc/cron.hourly
+cis_register lesser 'Access to /etc/cron.daily configured' cis_check_cron_directory /etc/cron.daily
+cis_register lesser 'Access to /etc/cron.weekly configured' cis_check_cron_directory /etc/cron.weekly
+cis_register lesser 'Access to /etc/cron.monthly configured' cis_check_cron_directory /etc/cron.monthly
+cis_register lesser 'Access to /etc/cron.yearly configured' cis_check_cron_directory /etc/cron.yearly
+cis_register lesser 'Access to /etc/cron.d configured' cis_check_cron_directory /etc/cron.d
+cis_register lesser 'Access to crontab configured' cis_check_crontab_binary
+cis_register lesser 'Access to at configured' cis_check_at_binary

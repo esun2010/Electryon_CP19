@@ -45,9 +45,9 @@ cis_check_orphan_files() {
     return 1
 }
 
-cis_register 7.1.1 '/etc/passwd access' cis_check_etc_passwd_access
-cis_register 7.1.3 '/etc/group access' cis_check_etc_group_access
-cis_register 7.1.5 '/etc/shadow access' cis_check_etc_shadow_access
-cis_register 7.1.7 '/etc/gshadow access' cis_check_etc_gshadow_access
-cis_register 7.1.11 'World writable files and directories secured' cis_check_world_writable
-cis_register 7.1.12 'No files or directories without an owner and group' cis_check_orphan_files
+cis_register '/etc/passwd access' cis_check_etc_passwd_access
+cis_register '/etc/group access' cis_check_etc_group_access
+cis_register '/etc/shadow access' cis_check_etc_shadow_access
+cis_register '/etc/gshadow access' cis_check_etc_gshadow_access
+cis_register 'World writable files and directories secured' cis_check_world_writable
+cis_register 'No files or directories without an owner and group' cis_check_orphan_files

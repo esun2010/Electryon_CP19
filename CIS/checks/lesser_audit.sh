@@ -3,40 +3,12 @@
 # rules and the logging services.
 # shellcheck shell=bash
 
-cis_audit_require() {
-    local description=$1 pattern=$2 rules
-    rules=$(cis_audit_rules)
-    [[ -n $rules ]] || { printf 'no audit rules are configured\n'; return 1; }
-    if grep -Eq -- "$pattern" <<< "$rules"; then
-        printf '%s is collected\n' "$description"
-        return 0
-    fi
-    printf 'no audit rule collects %s\n' "$description"
-    return 1
-}
-
-# Report audit rule files that lack a watch on one of the given paths.
-cis_audit_watch() {
-    local rules path missing=()
-    rules=$(cis_audit_rules)
-    [[ -n $rules ]] || { printf 'no audit rules are configured\n'; return 1; }
-    for path in "$@"; do
-        grep -Eq -- "$path([^[:alnum:]_./-]|$)" <<< "$rules" || missing+=("$path")
-    done
-    if ((${#missing[@]})); then
-        printf 'no audit watch on %s\n' "${missing[*]}"
-        return 1
-    fi
-    printf 'audit watches cover %s\n' "$*"
-    return 0
-}
-
+# cis_audit_require and cis_audit_watch live in lib.sh.
 cis_auditd_value() {
     local key=$1 value
-    [[ -f /etc/audit/auditd.conf ]] || {
-        printf '/etc/audit/auditd.conf is missing (auditd is not installed or not configured)\n'
-        return 1
-    }
+    # cis_auditd_conf gives every auditd.conf consumer the same result when
+    # the file is missing or unreadable.
+    cis_auditd_conf || return
     value=$(cis_conf_value /etc/audit/auditd.conf "$key") || {
         printf '%s is not set in auditd.conf\n' "$key"
         return 1
@@ -165,13 +137,73 @@ cis_check_audit_sudo_log() {
         'sudo\.log.*(perm=wa|-p[[:space:]]+wa)'
 }
 
+# CIS requires one execution rule per SUID/SGID program; a generic execve
+# rule does not record which privileged program was run.
 cis_check_audit_privileged() {
-    cis_audit_require 'use of privileged commands' \
-        '(execve.*perm=x|perm=x.*execve|-k[[:space:]]+privileged)'
+    local rules paths path
+    local -a privileged=() missing=()
+    rules=$(cis_audit_rules)
+    [[ -n $rules ]] || { printf 'no audit rules are configured\n'; return 1; }
+    paths=$(cis_audit_exec_paths)
+    mapfile -t privileged < <(
+        cis_find -type f \( -perm -4000 -o -perm -2000 \) -print 2>/dev/null | sort -u
+    )
+    ((${#privileged[@]})) || { printf 'no SUID or SGID executables are present\n'; return 0; }
+    for path in "${privileged[@]}"; do
+        grep -Fxq -- "$path" <<< "$paths" || missing+=("$path")
+    done
+    if ((${#missing[@]})); then
+        printf '%s of %s privileged executables have no execution rule, for example: %s\n' \
+            "${#missing[@]}" "${#privileged[@]}" \
+            "$(cis_preview <<< "$(printf '%s\n' "${missing[@]}")")"
+        return 1
+    fi
+    printf 'all %s privileged executables are watched for execution\n' "${#privileged[@]}"
+    return 0
 }
 
 cis_check_audit_accounts() {
     cis_audit_watch /etc/passwd /etc/shadow /etc/group /etc/gshadow /etc/security/opasswd
+}
+
+cis_check_audit_group() {
+    cis_audit_watch /etc/group
+}
+
+cis_check_audit_passwd() {
+    cis_audit_watch /etc/passwd
+}
+
+cis_check_audit_shadow() {
+    cis_audit_watch /etc/shadow /etc/gshadow
+}
+
+cis_check_audit_opasswd() {
+    cis_audit_watch /etc/security/opasswd
+}
+
+cis_check_audit_nsswitch() {
+    cis_audit_watch /etc/nsswitch.conf
+}
+
+cis_check_audit_pam() {
+    cis_audit_watch /etc/pam.conf /etc/pam.d
+}
+
+cis_check_audit_hosts() {
+    cis_audit_watch /etc/hosts /etc/hostname
+}
+
+cis_check_audit_issue() {
+    cis_audit_watch /etc/issue /etc/issue.net
+}
+
+cis_check_audit_network() {
+    cis_audit_watch /etc/network /etc/networks
+}
+
+cis_check_audit_hostname_syscalls() {
+    cis_audit_require 'changes to the system name' '(sethostname|setdomainname)'
 }
 
 cis_check_audit_logins() {
@@ -239,21 +271,31 @@ cis_check_logfile_access() {
     return 1
 }
 
-cis_register lesser 6.2.1.1 'auditd packages installed' cis_check_auditd_packages
-cis_register lesser 6.2.1.2 'auditd service enabled and active' cis_check_auditd_service
-cis_register lesser 6.2.1.3 'Auditing for processes that start before auditd' cis_check_audit_boot
-cis_register lesser 6.2.1.4 'audit_backlog_limit configured' cis_check_audit_backlog
-cis_register lesser 6.2.2.1 'Audit log storage size configured' cis_check_audit_log_size
-cis_register lesser 6.2.2.2 'Audit logs not automatically deleted' cis_check_audit_keep_logs
-cis_register lesser 6.2.2.3 'System disabled when audit logs are full' cis_check_audit_disk_full
-cis_register lesser 6.2.2.4 'System warns when audit logs are low on space' cis_check_audit_space_left
-cis_register lesser 6.2.3.1 'Changes to sudoers collected' cis_check_audit_sudoers
-cis_register lesser 6.2.3.2 'Actions as another user always logged' cis_check_audit_user_actions
-cis_register lesser 6.2.3.3 'Events that modify the sudo log file collected' cis_check_audit_sudo_log
-cis_register lesser 6.2.3.6 'Use of privileged commands collected' cis_check_audit_privileged
-cis_register lesser 6.2.3.8 'Events modifying user/group information collected' cis_check_audit_accounts
-cis_register lesser 6.2.3.12 'Login and logout events collected' cis_check_audit_logins
-cis_register lesser 6.2.3.19 'Kernel module loading, unloading and modification collected' cis_check_audit_modules
-cis_register lesser 6.2.3.20 'Audit configuration is immutable' cis_check_audit_immutable
-cis_register lesser 6.1.1.1 'journald service enabled and active' cis_check_journald
-cis_register lesser 6.1.3.1 'Access to all logfiles configured' cis_check_logfile_access
+cis_register lesser 'auditd packages installed' cis_check_auditd_packages
+cis_register lesser 'auditd service enabled and active' cis_check_auditd_service
+cis_register lesser 'Auditing for processes that start before auditd' cis_check_audit_boot
+cis_register lesser 'audit_backlog_limit configured' cis_check_audit_backlog
+cis_register lesser 'Audit log storage size configured' cis_check_audit_log_size
+cis_register lesser 'Audit logs not automatically deleted' cis_check_audit_keep_logs
+cis_register lesser 'System disabled when audit logs are full' cis_check_audit_disk_full
+cis_register lesser 'System warns when audit logs are low on space' cis_check_audit_space_left
+cis_register lesser 'Changes to sudoers collected' cis_check_audit_sudoers
+cis_register lesser 'Actions as another user always logged' cis_check_audit_user_actions
+cis_register lesser 'Events that modify the sudo log file collected' cis_check_audit_sudo_log
+cis_register lesser 'Use of privileged commands collected' cis_check_audit_privileged
+cis_register lesser 'Events modifying user/group information collected' cis_check_audit_accounts
+cis_register lesser 'Events modifying /etc/group collected' cis_check_audit_group
+cis_register lesser 'Events modifying /etc/passwd collected' cis_check_audit_passwd
+cis_register lesser 'Events modifying /etc/shadow and /etc/gshadow collected' cis_check_audit_shadow
+cis_register lesser 'Events modifying /etc/security/opasswd collected' cis_check_audit_opasswd
+cis_register lesser 'Events modifying /etc/nsswitch.conf collected' cis_check_audit_nsswitch
+cis_register lesser 'Events modifying /etc/pam.conf and /etc/pam.d collected' cis_check_audit_pam
+cis_register lesser 'Events modifying /etc/hosts and /etc/hostname collected' cis_check_audit_hosts
+cis_register lesser 'Events modifying /etc/issue and /etc/issue.net collected' cis_check_audit_issue
+cis_register lesser 'Events modifying /etc/network and /etc/networks collected' cis_check_audit_network
+cis_register lesser 'Events modifying the system hostname collected' cis_check_audit_hostname_syscalls
+cis_register lesser 'Login and logout events collected' cis_check_audit_logins
+cis_register lesser 'Kernel module loading, unloading and modification collected' cis_check_audit_modules
+cis_register lesser 'Audit configuration is immutable' cis_check_audit_immutable
+cis_register lesser 'journald service enabled and active' cis_check_journald
+cis_register lesser 'Access to all logfiles configured' cis_check_logfile_access

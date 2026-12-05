@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Lesser-priority checks: network kernel parameters, Bluetooth, the ufw routed
-# policy and the sudo configuration.
+# Lesser-priority checks: network kernel parameters, Bluetooth, wireless
+# networking and the sudo configuration.
 # shellcheck shell=bash
 
 cis_net_bluetooth() {
@@ -39,40 +39,57 @@ cis_check_log_martians() {
         net.ipv4.conf.default.log_martians=1
 }
 
-cis_check_ipv6_ra() {
-    cis_sysctl_equals \
-        net.ipv6.conf.all.accept_ra=0 \
-        net.ipv6.conf.default.accept_ra=0
+
+# CIS looks for wireless interfaces by name in /sys/class/net, so a driver that
+# is still loaded shows up even when no wireless connection is configured.
+cis_check_wireless() {
+    local device
+    local -a found=()
+    [[ -d /sys/class/net ]] || { printf '/sys/class/net is unavailable\n'; return 2; }
+    for device in /sys/class/net/*; do
+        [[ -e $device ]] || continue
+        if [[ -d $device/wireless || -d $device/phy80211 ]]; then
+            found+=("${device##*/}")
+        fi
+    done
+    if ((${#found[@]})); then
+        printf 'wireless interface(s) present: %s\n' "${found[*]}"
+        return 1
+    fi
+    printf 'no wireless interfaces are present\n'
+    return 0
 }
 
-cis_check_ufw_routed() {
-    local status line policy
-    if command -v ufw >/dev/null 2>&1; then
-        status=$(cis_run ufw status verbose 2>/dev/null) || status=
-        line=$(grep -E '^Default:' <<< "$status" | head -n 1)
-        if [[ -n $line ]]; then
-            if [[ $line == *'(deny (routed)'* || $line == *'(reject (routed)'* ||
-                  $line == *'(disabled (routed)'* ]]; then
-                printf '%s\n' "$line"
-                return 0
-            fi
-            printf '%s\n' "$line"
-            return 1
-        fi
+# A wireless interface that is administratively up exposes the host to radio
+# traffic even when no connection is configured.
+cis_check_wireless_enabled() {
+    local device state up=()
+    [[ -d /sys/class/net ]] || { printf '/sys/class/net is unavailable\n'; return 2; }
+    command -v ip >/dev/null 2>&1 || { printf 'ip is unavailable\n'; return 2; }
+    for device in /sys/class/net/*; do
+        [[ -d $device/wireless || -d $device/phy80211 ]] || continue
+        state=$(cis_run ip -o link show "${device##*/}" 2>/dev/null) || state=
+        [[ $state == *'state UP'* ]] && up+=("${device##*/}")
+    done
+    if ((${#up[@]})); then
+        printf 'wireless interface(s) enabled: %s\n' "${up[*]}"
+        return 1
     fi
-    # ufw only prints its defaults while active; fall back to its policy file.
-    policy=$(cis_conf_value /etc/default/ufw DEFAULT_FORWARD_POLICY) || {
-        printf 'the ufw default routed policy could not be determined\n'
-        return 2
-    }
-    case ${policy^^} in
-        DROP|REJECT)
-            printf 'DEFAULT_FORWARD_POLICY=%s\n' "$policy"
-            return 0
-            ;;
-    esac
-    printf 'DEFAULT_FORWARD_POLICY=%s\n' "$policy"
-    return 1
+    printf 'no wireless interface is enabled\n'
+    return 0
+}
+
+cis_check_wireless_services() {
+    local units
+    command -v systemctl >/dev/null 2>&1 || { printf 'systemctl is unavailable\n'; return 2; }
+    units=$(systemctl list-units --type=service --state=active --no-legend \
+        'wpa_supplicant*' 2>/dev/null | awk '{ print $1 }')
+    if [[ -n $units ]]; then
+        printf 'wireless service(s) active: %s\n' "$(cis_preview <<< "$units")"
+        return 1
+    fi
+    printf 'no wireless service is active\n'
+    return 0
 }
 
 cis_check_sudo_installed() {
@@ -115,34 +132,41 @@ cis_check_sudo_logfile() {
     return 1
 }
 
+# sudo asks for the password again after 5 minutes by default, so an unset
+# value is already inside the 15 minute limit; a negative value never expires.
 cis_check_sudo_timeout() {
     local lines status value
     lines=$(cis_sudoers_lines '^[[:space:]]*Defaults.*timestamp_timeout='); status=$?
     if ((status == 2)); then printf '%s\n' "$lines"; return 2; fi
     if ((status != 0)); then
-        printf 'sudoers does not set timestamp_timeout (sudo defaults to 5 minutes)\n'
+        printf 'timestamp_timeout is not configured; sudo uses its 5 minute default\n'
+        return 0
+    fi
+    value=$(grep -oE 'timestamp_timeout=-?[0-9]+' <<< "$lines" | tail -n 1 | sed 's/.*=//')
+    [[ -n $value ]] || { printf 'the sudo authentication timeout could not be read\n'; return 2; }
+    if [[ $value == -* ]]; then
+        printf 'sudo timestamp_timeout=%s (the timestamp never expires)\n' "$value"
         return 1
     fi
-    value=$(grep -oE 'timestamp_timeout=[0-9]+' <<< "$lines" | tail -n 1 | sed 's/.*=//')
-    [[ -n $value ]] || { printf 'the sudo authentication timeout could not be read\n'; return 2; }
     if ((10#$value <= 15)); then
-        printf 'sudo timestamp_timeout=%s\n' "$value"
+        printf 'sudo timestamp_timeout=%s (configured)\n' "$value"
         return 0
     fi
     printf 'sudo timestamp_timeout=%s (expected 15 minutes or less)\n' "$value"
     return 1
 }
 
-cis_register lesser 3.1.2 'Bluetooth services not in use' cis_net_bluetooth
-cis_register lesser 3.3.2 'Packet redirect sending disabled' cis_check_packet_redirects
-cis_register lesser 3.3.3 'Bogus ICMP responses ignored' cis_check_bogus_icmp
-cis_register lesser 3.3.4 'Broadcast ICMP requests ignored' cis_check_broadcast_icmp
-cis_register lesser 3.3.6 'Secure ICMP redirects not accepted' cis_check_secure_redirects
-cis_register lesser 3.3.7 'Reverse path filtering enabled' cis_check_reverse_path
-cis_register lesser 3.3.9 'Suspicious packets logged' cis_check_log_martians
-cis_register lesser 3.3.11 'IPv6 router advertisements not accepted' cis_check_ipv6_ra
-cis_register lesser 4.1.4 'ufw default routed configured' cis_check_ufw_routed
-cis_register lesser 5.1.1 'sudo installed' cis_check_sudo_installed
-cis_register lesser 5.1.2 'sudo commands use pty' cis_check_sudo_pty
-cis_register lesser 5.1.3 'sudo log file exists' cis_check_sudo_logfile
-cis_register lesser 5.1.6 'sudo authentication timeout configured' cis_check_sudo_timeout
+cis_register lesser 'Bluetooth services not in use' cis_net_bluetooth
+cis_register lesser 'Wireless interfaces disabled' cis_check_wireless
+cis_register lesser 'Packet redirect sending disabled' cis_check_packet_redirects
+cis_register lesser 'Bogus ICMP responses ignored' cis_check_bogus_icmp
+cis_register lesser 'Broadcast ICMP requests ignored' cis_check_broadcast_icmp
+cis_register lesser 'Secure ICMP redirects not accepted' cis_check_secure_redirects
+cis_register lesser 'Reverse path filtering enabled' cis_check_reverse_path
+cis_register lesser 'Suspicious packets logged' cis_check_log_martians
+cis_register lesser 'Wireless interfaces enabled' cis_check_wireless_enabled
+cis_register lesser 'Unnecessary wireless services not active' cis_check_wireless_services
+cis_register lesser 'sudo installed' cis_check_sudo_installed
+cis_register lesser 'sudo commands use pty' cis_check_sudo_pty
+cis_register lesser 'sudo log file exists' cis_check_sudo_logfile
+cis_register lesser 'sudo authentication timeout configured' cis_check_sudo_timeout

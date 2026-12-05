@@ -71,19 +71,19 @@ cis_net_telnet_client() {
     cis_client_absent 'telnet client' telnet telnet telnet-ssl inetutils-telnet
 }
 
-cis_register 2.1.3 'DHCP server not in use' cis_net_dhcp_server
-cis_register 2.1.4 'DNS server not in use' cis_net_dns_server
-cis_register 2.1.6 'FTP server not in use' cis_net_ftp_server
-cis_register 2.1.7 'LDAP server not in use' cis_net_ldap_server
-cis_register 2.1.8 'Message access server not in use' cis_net_message_server
-cis_register 2.1.9 'Network file system services not in use' cis_net_nfs_server
-cis_register 2.1.10 'NIS server not in use' cis_net_nis_server
-cis_register 2.1.13 'rpcbind not in use' cis_net_rpcbind
-cis_register 2.1.14 'rsync not in use' cis_net_rsync
-cis_register 2.1.15 'Samba file server not in use' cis_net_samba
-cis_register 2.1.16 'SNMP not in use' cis_net_snmp
-cis_register 2.1.17 'TFTP server not in use' cis_net_tftp
-cis_register 2.1.19 'Web server not in use' cis_net_web_server
-cis_register 2.1.20 'xinetd not in use' cis_net_xinetd
-cis_register 2.2.2 'rsh client not installed' cis_net_rsh_client
-cis_register 2.2.4 'telnet client not installed' cis_net_telnet_client
+cis_register 'DHCP server not in use' cis_net_dhcp_server
+cis_register 'DNS server not in use' cis_net_dns_server
+cis_register 'FTP server not in use' cis_net_ftp_server
+cis_register 'LDAP server not in use' cis_net_ldap_server
+cis_register 'Message access server not in use' cis_net_message_server
+cis_register 'Network file system services not in use' cis_net_nfs_server
+cis_register 'NIS server not in use' cis_net_nis_server
+cis_register 'rpcbind not in use' cis_net_rpcbind
+cis_register 'rsync not in use' cis_net_rsync
+cis_register 'Samba file server not in use' cis_net_samba
+cis_register 'SNMP not in use' cis_net_snmp
+cis_register 'TFTP server not in use' cis_net_tftp
+cis_register 'Web server not in use' cis_net_web_server
+cis_register 'xinetd not in use' cis_net_xinetd
+cis_register 'rsh client not installed' cis_net_rsh_client
+cis_register 'telnet client not installed' cis_net_telnet_client

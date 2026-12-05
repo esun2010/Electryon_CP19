@@ -73,32 +73,103 @@ cis_check_core_dumps() {
     return 1
 }
 
+# Last value of a systemd-coredump key across the main file and its drop-ins.
+cis_coredump_value() {
+    local key=$1 file value last=
+    for file in /etc/systemd/coredump.conf /etc/systemd/coredump.conf.d/*.conf; do
+        [[ -f $file && -r $file ]] || continue
+        value=$(cis_conf_value "$file" "$key") && last=$value
+    done
+    [[ -n $last ]] || return 1
+    printf '%s\n' "$last"
+}
+
+cis_check_coredump_storage() {
+    local value
+    if ! cis_package_installed systemd-coredump; then
+        printf 'systemd-coredump is not installed\n'
+        return 0
+    fi
+    value=$(cis_coredump_value Storage) || value=
+    case ${value,,} in
+        none|journal|journal+console|none+console)
+            printf 'Storage=%s\n' "$value"
+            return 0
+            ;;
+    esac
+    printf 'Storage=%s (expected none or journal)\n' "${value:-unset}"
+    return 1
+}
+
+# Convert a systemd size suffix to bytes; 1 when the value is not a size.
+cis_size_bytes() {
+    local value=$1 number suffix multiplier
+    [[ $value =~ ^([0-9]+)([KMGT]?)$ ]] || return 1
+    number=$((10#${BASH_REMATCH[1]}))
+    suffix=${BASH_REMATCH[2]}
+    case $suffix in
+        K) multiplier=1024 ;;
+        M) multiplier=1048576 ;;
+        G) multiplier=1073741824 ;;
+        T) multiplier=1099511627776 ;;
+        *) multiplier=1 ;;
+    esac
+    printf '%s\n' $((number * multiplier))
+}
+
+cis_check_coredump_process_size() {
+    local value bytes
+    if ! cis_package_installed systemd-coredump; then
+        printf 'systemd-coredump is not installed\n'
+        return 0
+    fi
+    value=$(cis_coredump_value ProcessSizeMax) || value=
+    [[ -n $value ]] || { printf 'ProcessSizeMax is not set\n'; return 1; }
+    bytes=$(cis_size_bytes "$value") || {
+        printf 'ProcessSizeMax=%s is not a size\n' "$value"
+        return 1
+    }
+    if ((bytes <= 2147483648)); then
+        printf 'ProcessSizeMax=%s\n' "$value"
+        return 0
+    fi
+    printf 'ProcessSizeMax=%s (expected 0 or 2G at most)\n' "$value"
+    return 1
+}
+
 cis_check_dev_shm_type() {
     local target type
     command -v findmnt >/dev/null 2>&1 || { printf 'findmnt is unavailable\n'; return 2; }
     read -r target type <<< "$(findmnt -n -o TARGET,FSTYPE --target /dev/shm 2>/dev/null)" ||
         { printf 'cannot inspect /dev/shm\n'; return 2; }
-    if [[ $target == /dev/shm && $type == tmpfs ]]; then
-        printf '/dev/shm is a separate tmpfs mount\n'
+    # CIS accepts either a tmpfs mount or a separate partition.
+    if [[ $target == /dev/shm ]]; then
+        if [[ $type == tmpfs ]]; then
+            printf '/dev/shm is a separate tmpfs mount\n'
+        else
+            printf '/dev/shm is a separate %s partition\n' "${type:-mount}"
+        fi
         return 0
     fi
-    printf '/dev/shm is not a separate tmpfs mount (resolved to %s %s)\n' "${target:-?}" "${type:-?}"
+    printf '/dev/shm is not a separate mount (resolved to %s %s)\n' "${target:-?}" "${type:-?}"
     return 1
 }
 
-cis_register lesser 1.3.1.2 'AppArmor enabled in the bootloader configuration' cis_check_apparmor_bootloader
-cis_register lesser 1.4.1 'Bootloader password set' cis_check_bootloader_password
-cis_register lesser 1.4.2 'Access to bootloader config configured' cis_check_bootloader_access
-cis_register lesser 1.5.2 'ptrace_scope configured' cis_check_ptrace_scope
-cis_register lesser 1.5.3 'suid_dumpable configured' cis_check_suid_dumpable
-cis_register lesser 1.5.4 'Core file size configured' cis_check_core_dumps
-cis_register lesser 1.1.2.1.2 'nodev on /tmp' cis_check_mount_option /tmp nodev
-cis_register lesser 1.1.2.1.3 'nosuid on /tmp' cis_check_mount_option /tmp nosuid
-cis_register lesser 1.1.2.1.4 'noexec on /tmp' cis_check_mount_option /tmp noexec
-cis_register lesser 1.1.2.2.1 '/dev/shm is tmpfs or a separate partition' cis_check_dev_shm_type
-cis_register lesser 1.1.2.2.2 'nodev on /dev/shm' cis_check_mount_option /dev/shm nodev
-cis_register lesser 1.1.2.2.3 'nosuid on /dev/shm' cis_check_mount_option /dev/shm nosuid
-cis_register lesser 1.1.2.2.4 'noexec on /dev/shm' cis_check_mount_option /dev/shm noexec
-cis_register lesser 1.1.2.5.2 'nodev on /var/tmp' cis_check_mount_option /var/tmp nodev
-cis_register lesser 1.1.2.5.3 'nosuid on /var/tmp' cis_check_mount_option /var/tmp nosuid
-cis_register lesser 1.1.2.5.4 'noexec on /var/tmp' cis_check_mount_option /var/tmp noexec
+cis_register lesser 'AppArmor enabled in the bootloader configuration' cis_check_apparmor_bootloader
+cis_register lesser 'Bootloader password set' cis_check_bootloader_password
+cis_register lesser 'Access to bootloader config configured' cis_check_bootloader_access
+cis_register lesser 'ptrace_scope configured' cis_check_ptrace_scope
+cis_register lesser 'suid_dumpable configured' cis_check_suid_dumpable
+cis_register lesser 'Core file size configured' cis_check_core_dumps
+cis_register lesser 'systemd-coredump Storage configured' cis_check_coredump_storage
+cis_register lesser 'systemd-coredump ProcessSizeMax configured' cis_check_coredump_process_size
+cis_register lesser 'nodev on /tmp' cis_check_mount_option /tmp nodev
+cis_register lesser 'nosuid on /tmp' cis_check_mount_option /tmp nosuid
+cis_register lesser 'noexec on /tmp' cis_check_mount_option /tmp noexec
+cis_register lesser '/dev/shm is tmpfs or a separate partition' cis_check_dev_shm_type
+cis_register lesser 'nodev on /dev/shm' cis_check_mount_option /dev/shm nodev
+cis_register lesser 'nosuid on /dev/shm' cis_check_mount_option /dev/shm nosuid
+cis_register lesser 'noexec on /dev/shm' cis_check_mount_option /dev/shm noexec
+cis_register lesser 'nodev on /var/tmp' cis_check_mount_option /var/tmp nodev
+cis_register lesser 'nosuid on /var/tmp' cis_check_mount_option /var/tmp nosuid
+cis_register lesser 'noexec on /var/tmp' cis_check_mount_option /var/tmp noexec

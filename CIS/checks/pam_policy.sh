@@ -157,13 +157,13 @@ cis_check_pwquality_enforcing() {
     return 1
 }
 
-cis_register 5.2.2.1 'pam_unix module is enabled' cis_check_pam_unix_enabled
-cis_register 5.2.2.2 'pam_faillock module enabled' cis_check_pam_faillock_enabled
-cis_register 5.2.2.3 'pam_pwquality module enabled' cis_check_pam_pwquality_enabled
-cis_register 5.2.2.4 'pam_pwhistory module enabled' cis_check_pam_pwhistory_enabled
-cis_register 5.2.3.1.1 'Password failed attempts lockout configured' cis_check_faillock_deny
-cis_register 5.2.3.1.2 'Password unlock time configured' cis_check_faillock_unlock_time
-cis_register 5.2.3.1.3 'Failed attempts lockout includes root' cis_check_faillock_root
-cis_register 5.2.3.2.2 'Minimum password length configured' cis_check_pwquality_minlen
-cis_register 5.2.3.2.6 'Password dictionary check enabled' cis_check_pwquality_dictcheck
-cis_register 5.2.3.2.7 'Password quality checking enforced' cis_check_pwquality_enforcing
+cis_register 'pam_unix module is enabled' cis_check_pam_unix_enabled
+cis_register 'pam_faillock module enabled' cis_check_pam_faillock_enabled
+cis_register 'pam_pwquality module enabled' cis_check_pam_pwquality_enabled
+cis_register 'pam_pwhistory module enabled' cis_check_pam_pwhistory_enabled
+cis_register 'Password failed attempts lockout configured' cis_check_faillock_deny
+cis_register 'Password unlock time configured' cis_check_faillock_unlock_time
+cis_register 'Failed attempts lockout includes root' cis_check_faillock_root
+cis_register 'Minimum password length configured' cis_check_pwquality_minlen
+cis_register 'Password dictionary check enabled' cis_check_pwquality_dictcheck
+cis_register 'Password quality checking enforced' cis_check_pwquality_enforcing

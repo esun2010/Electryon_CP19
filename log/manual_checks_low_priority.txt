@@ -1,0 +1,7 @@
+Manual checks: low priority
+===========================
+
+3.1.1      IPv6 status identified: just records whether IPv6 is in use.
+6.1.1.2    journald log file access configured: sets permissions on journal files.
+6.1.1.3    journald log file rotation configured: controls log size and retention.
+6.1.2.1.2  systemd-journal-upload authentication configured: secures uploads to a log server.

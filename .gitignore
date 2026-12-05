@@ -54,4 +54,6 @@ htmlcov/
 *~
 
 /.freebuff
-/log
+/log/*
+# The manual check lists are authored reference text, not generated reports.
+!/log/manual_checks_*.txt

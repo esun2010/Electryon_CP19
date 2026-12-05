@@ -30,7 +30,13 @@
   </section>
   {% endif %}
 
+  {% set current_group = namespace(name='') %}
   {% for task in tasks %}
+  {% if task.group and task.group != current_group.name %}{% set current_group.name = task.group %}
+  <section class="panel group-panel" aria-labelledby="group-{{ task.id }}">
+    <div class="section-heading"><div><h2 id="group-{{ task.id }}">{{ task.group }}</h2></div><p>{{ task.group_note }}</p></div>
+  </section>
+  {% endif %}
   <section class="panel script-panel" id="script-panel-{{ task.id }}" aria-labelledby="task-{{ task.id }}">
     <div class="script-title-row"><div class="section-heading"><div><span class="section-number">{{ loop.index }}</span><h2 id="task-{{ task.id }}">{{ task.name }}</h2></div><span class="script-path">{% if task.scripts %}Four independent audits{% else %}{{ task.script }}{% endif %}</span></div><button type="button" class="button secondary script-visibility-toggle" data-script-visibility="{{ task.id }}" aria-expanded="true">Hide scripts</button></div>
     <div class="script-content" data-script-content="{{ task.id }}">
@@ -44,7 +50,7 @@
       </div>
       <div class="file-actions" data-files-container>
         {% if task.edit_lists and loop.first %}{% for label, file in task.edit_lists %}<a class="button secondary" href="{{ url_for('edit_input', relpath=file) }}">{{ label }}</a>{% endfor %}{% endif %}
-        {% for file in script_files.logs %}<a class="button file-button" href="{{ url_for('view_file', path=file) }}">{% if file.startswith('log/webapp-runs/') %}{{ 'log/run-errors' if file.endswith('-errors.log') else 'log/run-log' }}{% else %}Log: {{ file }}{% endif %}</a>{% endfor %}
+        {% for file in script_files.logs %}<a class="button file-button" href="{{ url_for('view_file', path=file) }}">{% if file.startswith('log/webapp-runs/') %}{{ 'log/run-errors' if file.endswith('-errors.log') else 'log/run-log' }}{% elif file.startswith('log/manual_checks') %}Manual checks{% else %}Log: {{ file }}{% endif %}</a>{% endfor %}
         {% if task.id != 'cperm' %}{% for file in script_files.configs %}{% if file.startswith('compare/permissions/safe_') %}<a class="button secondary" href="{{ url_for('edit_input', relpath=file) }}">Edit baseline: {{ file.rsplit('/', 1)[-1] }}</a>{% else %}<a class="button file-button" href="{{ url_for('view_file', path=file) }}">Config: {{ file }}</a>{% endif %}{% endfor %}{% endif %}
       </div>
       <div class="file-actions" data-review-container>{% if script_status and script_status.backup_id %}<a class="button secondary" href="{{ url_for('review_run', backup_id=script_status.backup_id) }}">Review Script Changes</a>{% endif %}</div>

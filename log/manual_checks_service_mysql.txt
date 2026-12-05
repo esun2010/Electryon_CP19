@@ -1,0 +1,18 @@
+Manual checks: Oracle MySQL
+===========================
+
+High Priority
+  Review database accounts and privileges.
+  Review remote access restrictions.
+  Review database authentication plugins.
+  Review TLS certificates and configuration.
+  Review database backup security.
+  Review sensitive database configuration options.
+
+Medium Priority
+  Review replication security.
+  Review database encryption at rest.
+  Review stored procedures and triggers.
+  Review user account host restrictions.
+  Review backup retention and restoration procedures.
+  Review database audit records.

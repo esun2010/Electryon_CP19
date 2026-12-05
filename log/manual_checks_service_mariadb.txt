@@ -1,0 +1,17 @@
+Manual checks: MariaDB
+======================
+
+High Priority
+  Review database accounts: remove unauthorized accounts.
+  Review database privileges: ensure users only have the permissions necessary for their tasks.
+  Review remote database access: allow connections only from required systems.
+  Review database configuration files: identify insecure or unnecessary settings.
+  Review database encryption: ensure sensitive connections use TLS.
+  Review database backups: ensure backups are protected from unauthorized access.
+
+Medium Priority
+  Review replication configuration: ensure replication connections are authenticated and encrypted.
+  Review backup and recovery procedures: ensure backups can be restored.
+  Review database audit records: confirm relevant activity is being recorded.
+  Review stored procedures and triggers: identify unnecessary or unauthorized database functionality.
+  Review database user host restrictions: prevent accounts from connecting from unintended systems.

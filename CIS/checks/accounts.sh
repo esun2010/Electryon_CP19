@@ -286,16 +286,16 @@ cis_check_duplicate_uids() {
     return 1
 }
 
-cis_register 5.3.1.4 'Strong password hashing algorithm configured' cis_check_strong_hash_default
-cis_register 5.3.2.1 'Root is the only UID 0 account' cis_check_uid_zero_only_root
-cis_register 5.3.2.2 'Root is the only GID 0 account' cis_check_gid_zero_only_root
-cis_register 5.3.2.3 'Group root is the only GID 0 group' cis_check_gid_zero_group
-cis_register 5.3.2.4 'Root account access is controlled' cis_check_root_access
-cis_register 5.3.2.5 'Root path integrity' cis_check_root_path
-cis_register 5.3.2.7 'System accounts have no valid login shell' cis_check_system_account_shells
-cis_register 5.3.2.8 'Accounts without a valid login shell are locked' cis_check_shell_less_accounts_locked
-cis_register 7.2.1 'Accounts in /etc/passwd use shadowed passwords' cis_check_shadowed_passwords
-cis_register 7.2.2 '/etc/shadow password fields are not empty' cis_check_shadow_fields_not_empty
-cis_register 7.2.3 'All groups in /etc/passwd exist in /etc/group' cis_check_passwd_groups_exist
-cis_register 7.2.4 'Shadow group is empty' cis_check_shadow_group_empty
-cis_register 7.2.5 'No duplicate UIDs' cis_check_duplicate_uids
+cis_register 'Strong password hashing algorithm configured' cis_check_strong_hash_default
+cis_register 'Root is the only UID 0 account' cis_check_uid_zero_only_root
+cis_register 'Root is the only GID 0 account' cis_check_gid_zero_only_root
+cis_register 'Group root is the only GID 0 group' cis_check_gid_zero_group
+cis_register 'Root account access is controlled' cis_check_root_access
+cis_register 'Root path integrity' cis_check_root_path
+cis_register 'System accounts have no valid login shell' cis_check_system_account_shells
+cis_register 'Accounts without a valid login shell are locked' cis_check_shell_less_accounts_locked
+cis_register 'Accounts in /etc/passwd use shadowed passwords' cis_check_shadowed_passwords
+cis_register '/etc/shadow password fields are not empty' cis_check_shadow_fields_not_empty
+cis_register 'All groups in /etc/passwd exist in /etc/group' cis_check_passwd_groups_exist
+cis_register 'Shadow group is empty' cis_check_shadow_group_empty
+cis_register 'No duplicate UIDs' cis_check_duplicate_uids

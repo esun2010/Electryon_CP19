@@ -56,15 +56,61 @@ TASKS = [
     ]},
     {"id": "csvc", "name": "Service Comparison", "script": "compare/compare_services.sh", "logs": ["log/services_log.txt"]},
     {"id": "csysd", "name": "Systemd Comparison", "script": "compare/compare_systemd_units.sh", "logs": ["log/systemd_units_log.txt"], "edit_lists": [("Edit Safe Units", "compare/systemd_units/safe_systemd_units.txt"), ("Edit Safe Timers", "compare/systemd_units/safe_systemd_timers.txt")]},
+    {"id": "cishigh", "name": "High Priority", "script": "CIS/high_priority.sh", "logs": ["log/cis_primary_log.txt", "log/manual_checks_high_priority.txt"], "group": "CIS Benchmarks", "group_note": "Automated read-only checks for each benchmark tier. Every tier has its own run, report and manual review list."},
+    {"id": "cislesser", "name": "Lesser Priority", "script": "CIS/lesser_priority.sh", "logs": ["log/cis_lesser_priority_log.txt", "log/manual_checks_lesser_priority.txt"], "group": "CIS Benchmarks", "group_note": "Automated read-only checks for each benchmark tier. Every tier has its own run, report and manual review list."},
+    {"id": "cislow", "name": "Low Priority", "script": "CIS/low_priority.sh", "logs": ["log/cis_low_priority_log.txt", "log/manual_checks_low_priority.txt"], "group": "CIS Benchmarks", "group_note": "Automated read-only checks for each benchmark tier. Every tier has its own run, report and manual review list."},
+    {"id": "cissvcssh", "name": "SSH Server CIS Checks", "script": "CIS/ssh_checks.sh", "logs": ["log/cis_service_ssh_log.txt", "log/manual_checks_service_ssh.txt"], "group": "Service CIS Checks", "group_note": "One section per service: run only the services this scenario uses. Each service has its own report and manual review list."},
+    {"id": "cissvcapache", "name": "Apache CIS Checks", "script": "CIS/apache_checks.sh", "logs": ["log/cis_service_apache_log.txt", "log/manual_checks_service_apache.txt"], "group": "Service CIS Checks", "group_note": "One section per service: run only the services this scenario uses. Each service has its own report and manual review list."},
+    {"id": "cissvcnginx", "name": "Nginx CIS Checks", "script": "CIS/nginx_checks.sh", "logs": ["log/cis_service_nginx_log.txt", "log/manual_checks_service_nginx.txt"], "group": "Service CIS Checks", "group_note": "One section per service: run only the services this scenario uses. Each service has its own report and manual review list."},
+    {"id": "cissvcmariadb", "name": "MariaDB CIS Checks", "script": "CIS/mariadb_checks.sh", "logs": ["log/cis_service_mariadb_log.txt", "log/manual_checks_service_mariadb.txt"], "group": "Service CIS Checks", "group_note": "One section per service: run only the services this scenario uses. Each service has its own report and manual review list."},
+    {"id": "cissvcmysql", "name": "MySQL CIS Checks", "script": "CIS/mysql_checks.sh", "logs": ["log/cis_service_mysql_log.txt", "log/manual_checks_service_mysql.txt"], "group": "Service CIS Checks", "group_note": "One section per service: run only the services this scenario uses. Each service has its own report and manual review list."},
 ]
+
+
+def _declared_log_paths() -> list[str]:
+    """Every report file the dashboard links to, in task order."""
+    paths: list[str] = []
+    for task in TASKS:
+        for source in (task, task.get("second", {}), *task.get("scripts", [])):
+            for path in source.get("logs", []):
+                if path not in paths:
+                    paths.append(path)
+    return paths
+
+
+def _ensure_log_file(path: Path) -> bool:
+    """Create an empty declared report file; True when it is readable now.
+
+    /log is gitignored, so a fresh checkout has no reports at all. An empty
+    file keeps the log links, the log viewer and the log-backed input editors
+    working until the script that fills the report has run.
+    """
+    try:
+        if path.is_symlink() or path.is_dir():
+            return False
+        if not path.exists():
+            if path.relative_to(ROOT).as_posix() not in _declared_log_paths():
+                return False
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        return path.is_file()
+    except (OSError, ValueError):
+        return False
+
+
+def _ensure_log_files() -> None:
+    """Create the log directory and every missing declared report file."""
+    for relpath in _declared_log_paths():
+        _ensure_log_file(ROOT / relpath)
 
 # Every first-pass task runs from Auto-run, including the User Management and
 # Media Inventory audits. The reviewed cleanup passes (user_management_2.sh and
 # rm_mp3+_2.sh) are never automatic: they act only on downloaded review logs.
 # Package removal is never automatic either: it is destructive and must be run
 # on purpose. The patterns are matched against the script path so a future
-# rm_bad_pkgs.sh in any folder stays excluded.
-AUTO_RUN_EXCLUDED_PATTERNS = ("rm_bad_pkgs", "bad_pkgs", "rm_bad_packages")
+# rm_bad_pkgs.sh in any folder stays excluded. The CIS audits are read-only
+# reports, so they stay manual as well.
+AUTO_RUN_EXCLUDED_PATTERNS = ("rm_bad_pkgs", "bad_pkgs", "rm_bad_packages", "CIS/")
 AUTO_RUN_SCRIPTS = [script for task in TASKS for script in ([task["script"]] if task.get("script") else [entry["script"] for entry in task.get("scripts", [])]) if not any(pattern in script for pattern in AUTO_RUN_EXCLUDED_PATTERNS)]
 
 INPUT_FILES = [
@@ -794,6 +840,9 @@ def _files_for_script(script_path: str) -> dict[str, list[str]]:
 
 
 def _all_tasks() -> list[dict[str, Any]]:
+    # The dashboard is the first page to ask for the reports, so make sure the
+    # gitignored log files exist before they are listed or linked.
+    _ensure_log_files()
     result = []
     for task in TASKS:
         item = dict(task)
@@ -1106,6 +1155,10 @@ def view_file():
         candidate = Path(relpath)
         filepath = str(candidate if candidate.is_absolute() else ROOT / candidate)
         return render_template("viewer.html", filename=candidate.name or "File", filepath=filepath, content="", error="This path cannot be read from the dashboard."), 404
+    # A declared log may not exist yet on a fresh machine; create it empty so the
+    # link the dashboard just rendered still opens.
+    if not path.is_file() or path.is_symlink():
+        _ensure_log_file(path)
     if not path.is_file() or path.is_symlink():
         return render_template("viewer.html", filename=path.name, filepath=str(path), content="", error="File does not exist or is not a regular file.", service_log=path == ROOT / "log" / "services_log.txt", systemd_log=path == ROOT / "log" / "systemd_units_log.txt"), 404
     try:

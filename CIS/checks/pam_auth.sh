@@ -80,7 +80,7 @@ cis_pam_unix_use_authtok() {
     return 1
 }
 
-cis_register 5.2.3.3.3 'pam_pwhistory includes use_authtok' cis_pam_pwhistory_use_authtok
-cis_register 5.2.3.4.1 'pam_unix does not include nullok' cis_pam_unix_no_nullok
-cis_register 5.2.3.4.3 'pam_unix uses a strong hashing algorithm' cis_pam_unix_strong_hash
-cis_register 5.2.3.4.4 'pam_unix includes use_authtok' cis_pam_unix_use_authtok
+cis_register 'pam_pwhistory includes use_authtok' cis_pam_pwhistory_use_authtok
+cis_register 'pam_unix does not include nullok' cis_pam_unix_no_nullok
+cis_register 'pam_unix uses a strong hashing algorithm' cis_pam_unix_strong_hash
+cis_register 'pam_unix includes use_authtok' cis_pam_unix_use_authtok

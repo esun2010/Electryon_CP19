@@ -1,0 +1,16 @@
+Manual checks: Apache HTTP Server
+=================================
+
+High Priority
+  Review enabled Apache modules: remove modules that are not required.
+  Review virtual host configurations: ensure websites only expose intended directories.
+  Review authentication configuration: ensure administrative pages require authentication.
+  Review SSL/TLS configuration: use TLS 1.2 or newer and disable obsolete protocols.
+  Review directory access rules: ensure sensitive directories cannot be accessed remotely.
+
+Medium Priority
+  Review HTTP response headers: configure appropriate security headers.
+  Review HTTPS redirection: redirect HTTP traffic to HTTPS when applicable.
+  Review certificate validity: ensure certificates are valid and trusted.
+  Review Content Security Policy: reduce exposure to certain browser-based attacks.
+  Review HSTS configuration: instruct browsers to use HTTPS.

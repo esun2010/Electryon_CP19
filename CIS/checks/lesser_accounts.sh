@@ -120,13 +120,13 @@ cis_check_home_directories() {
     return 1
 }
 
-cis_register lesser 7.1.2 '/etc/passwd- access' cis_check_passwd_backup
-cis_register lesser 7.1.4 '/etc/group- access' cis_check_group_backup
-cis_register lesser 7.1.6 '/etc/shadow- access' cis_check_shadow_backup
-cis_register lesser 7.1.8 '/etc/gshadow- access' cis_check_gshadow_backup
-cis_register lesser 7.1.9 '/etc/shells access' cis_check_shells_access
-cis_register lesser 7.1.10 '/etc/security/opasswd access' cis_check_opasswd_access
-cis_register lesser 7.2.6 'No duplicate GIDs' cis_check_duplicate_gids
-cis_register lesser 7.2.7 'No duplicate user names' cis_check_duplicate_user_names
-cis_register lesser 7.2.8 'No duplicate group names' cis_check_duplicate_group_names
-cis_register lesser 7.2.9 'Local interactive user home directories configured' cis_check_home_directories
+cis_register lesser '/etc/passwd- access' cis_check_passwd_backup
+cis_register lesser '/etc/group- access' cis_check_group_backup
+cis_register lesser '/etc/shadow- access' cis_check_shadow_backup
+cis_register lesser '/etc/gshadow- access' cis_check_gshadow_backup
+cis_register lesser '/etc/shells access' cis_check_shells_access
+cis_register lesser '/etc/security/opasswd access' cis_check_opasswd_access
+cis_register lesser 'No duplicate GIDs' cis_check_duplicate_gids
+cis_register lesser 'No duplicate user names' cis_check_duplicate_user_names
+cis_register lesser 'No duplicate group names' cis_check_duplicate_group_names
+cis_register lesser 'Local interactive user home directories configured' cis_check_home_directories

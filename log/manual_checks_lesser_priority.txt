@@ -1,0 +1,19 @@
+Manual checks: medium priority
+==============================
+
+1.2.1.1   GPG keys configured: confirms packages are verified against trusted signing keys.
+1.2.1.2   Package manager repositories configured: checks that software comes only from approved sources.
+6.2.3.21  Running and on-disk audit configuration is the same: confirms loaded audit rules match what is saved.
+
+Review SSH listening interfaces and authorized users: ensure remote access is limited to what the scenario requires.
+Review package repositories and signing keys: remove untrusted or unnecessary sources.
+
+Wireless networking
+-------------------
+Determine whether Wi-Fi is required.
+Review whether wireless connectivity should be disabled on the system.
+
+System logging
+--------------
+Review whether security-relevant events are being logged.
+Review remote logging requirements, if applicable.

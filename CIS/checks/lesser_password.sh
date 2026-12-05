@@ -115,12 +115,12 @@ cis_check_default_umask() {
     return 1
 }
 
-cis_register lesser 5.2.3.4.2 'pam_unix does not include remember' cis_check_pam_unix_no_remember
-cis_register lesser 5.3.1.1 'Password expiration configured' cis_check_password_expiry
-cis_register lesser 5.3.1.3 'Password expiration warning days' cis_check_password_warning
-cis_register lesser 5.3.1.5 'Inactive password lock configured' cis_check_inactive_lock
-cis_register lesser 5.3.1.6 "All users' last password change date is in the past" cis_check_password_change_dates
-cis_register lesser 5.3.2.6 'Root user umask configured' cis_check_root_umask
-cis_register lesser 5.3.3.1 'nologin not listed in /etc/shells' cis_check_nologin_not_listed
-cis_register lesser 5.3.3.2 'Default user shell timeout configured' cis_check_shell_timeout
-cis_register lesser 5.3.3.3 'Default user umask configured' cis_check_default_umask
+cis_register lesser 'pam_unix does not include remember' cis_check_pam_unix_no_remember
+cis_register lesser 'Password expiration configured' cis_check_password_expiry
+cis_register lesser 'Password expiration warning days' cis_check_password_warning
+cis_register lesser 'Inactive password lock configured' cis_check_inactive_lock
+cis_register lesser "All users' last password change date is in the past" cis_check_password_change_dates
+cis_register lesser 'Root user umask configured' cis_check_root_umask
+cis_register lesser 'nologin not listed in /etc/shells' cis_check_nologin_not_listed
+cis_register lesser 'Default user shell timeout configured' cis_check_shell_timeout
+cis_register lesser 'Default user umask configured' cis_check_default_umask

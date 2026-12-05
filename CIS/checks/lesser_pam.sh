@@ -72,12 +72,12 @@ cis_check_pwhistory_root() {
     return 1
 }
 
-cis_register lesser 5.2.1.1 'Latest version of pam installed' cis_package_current libpam0g
-cis_register lesser 5.2.1.2 'Latest version of libpam-modules installed' cis_package_current libpam-modules
-cis_register lesser 5.2.1.3 'Latest version of libpam-pwquality installed' cis_package_current libpam-pwquality
-cis_register lesser 5.2.3.2.1 'Password number of changed characters configured' cis_check_pwquality_difok
-cis_register lesser 5.2.3.2.4 'Password same consecutive characters configured' cis_check_pwquality_repeat
-cis_register lesser 5.2.3.2.5 'Password maximum sequential characters configured' cis_check_pwquality_sequence
-cis_register lesser 5.2.3.2.8 'Password quality enforced for root' cis_check_pwquality_root
-cis_register lesser 5.2.3.3.1 'Password history remember configured' cis_check_pwhistory_remember
-cis_register lesser 5.2.3.3.2 'Password history enforced for root' cis_check_pwhistory_root
+cis_register lesser 'Latest version of pam installed' cis_package_current libpam0g
+cis_register lesser 'Latest version of libpam-modules installed' cis_package_current libpam-modules
+cis_register lesser 'Latest version of libpam-pwquality installed' cis_package_current libpam-pwquality
+cis_register lesser 'Password number of changed characters configured' cis_check_pwquality_difok
+cis_register lesser 'Password same consecutive characters configured' cis_check_pwquality_repeat
+cis_register lesser 'Password maximum sequential characters configured' cis_check_pwquality_sequence
+cis_register lesser 'Password quality enforced for root' cis_check_pwquality_root
+cis_register lesser 'Password history remember configured' cis_check_pwhistory_remember
+cis_register lesser 'Password history enforced for root' cis_check_pwhistory_root

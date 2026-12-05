@@ -1,0 +1,17 @@
+Manual checks: Nginx
+====================
+
+High Priority
+  Review enabled Nginx modules: remove unnecessary functionality.
+  Review server blocks: ensure only intended websites are accessible.
+  Review proxy configurations: prevent unintended access to internal services.
+  Review SSL/TLS configuration: use modern protocols and approved ciphers.
+  Review access control rules: ensure administrative endpoints are restricted.
+
+Medium Priority
+  Review X-Content-Type-Options header: prevent MIME-type sniffing.
+  Review Content Security Policy: restrict permitted content sources.
+  Review Referrer Policy: control referrer information sent to other websites.
+  Review HSTS configuration: encourage HTTPS-only connections.
+  Review reverse proxy headers: prevent clients from manipulating trusted forwarding information.
+  Review TLS certificates: ensure certificates are valid.
