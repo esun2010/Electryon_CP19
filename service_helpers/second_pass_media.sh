@@ -8,7 +8,7 @@ MEDIA_EXTENSIONS=(
     .mp3 .flac .m4a .ogg .wav .wma .aac .aif .aiff .au .snd .mid .midi .mp2
     .mpa .mpega .opus .ra .ram .mov .mp4 .avi .mpg .mpeg .flv .wmv .asf .asx
     .wax .wmx .mkv .webm .m4v .3gp .vob .rm .rv .qt .swf .fli .flc .movie .mv
-    .zip .tar.gz .deb .iso .rar .7z
+    .zip .tar.gz .iso .rar .7z
 )
 PROHIBITED_FILES=(.rhosts .netrc .forward)
 

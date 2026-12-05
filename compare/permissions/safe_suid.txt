@@ -1,2 +1,20 @@
 # One approved absolute path<TAB>expected permission mode (octal).
 # Add reviewed system SUID files here after inspecting the target machine.
+/usr/bin/chfn	4755
+/usr/bin/chsh	4755
+/usr/bin/fusermount3	4755
+/usr/bin/gpasswd	4755
+/usr/bin/mount	4755
+/usr/bin/newgrp	4755
+/usr/bin/passwd	4755
+/usr/bin/su	4755
+/usr/bin/sudo	4755
+/usr/bin/umount	4755
+/usr/bin/vmware-user-suid-wrapper	4755
+/usr/lib/chromium/chrome-sandbox	4555
+/usr/lib/dbus-1.0/dbus-daemon-launch-helper	4754
+/usr/lib/openssh/ssh-keysign	4755
+/usr/libexec/polkit-agent-helper-1	4755
+/usr/sbin/mount.cifs	4755
+/usr/sbin/mount.ecryptfs_private	4755
+/usr/sbin/pppd	4754

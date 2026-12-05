@@ -10,8 +10,9 @@ source "$SCRIPT_DIR/../config/logging.sh"
 source "$SCRIPT_DIR/../service_helpers/authorized_accounts.sh"
 source "$SCRIPT_DIR/../service_helpers/config_settings.sh"
 source "$SCRIPT_DIR/../service_helpers/distribution.sh"
-SYSCTL_FILE="/etc/sysctl.d/99-zz-hardening.conf"
-SYSCTL_BACKED_UP=0
+# /etc/sysctl.conf is read last by "sysctl --system", so a drop-in can be
+# overridden there. Edit the authoritative file itself.
+SYSCTL_FILE="/etc/sysctl.conf"
 
 # Ensure root
 if [[ $EUID -ne 0 ]]; then
@@ -34,49 +35,6 @@ ensure_modprobe_hardening_file() {
     log "CREATED $target from $baseline"
 }
 ensure_modprobe_hardening_file || exit 1
-
-###############################################################################
-# Helpers
-###############################################################################
-
-ensure_sysctl_file() {
-    if [[ ! -d /etc/sysctl.d ]]; then
-        mkdir -p /etc/sysctl.d || { log "FAILED creating /etc/sysctl.d"; return 1; }
-        log "CREATED directory: /etc/sysctl.d"
-    fi
-    if [[ ! -f "$SYSCTL_FILE" ]]; then
-        touch "$SYSCTL_FILE" || { log "FAILED creating $SYSCTL_FILE"; return 1; }
-        log "Created $SYSCTL_FILE"
-    fi
-}
-
-# Update the setting where it already stands (uncommenting a shipped example)
-# instead of moving it to the bottom or duplicating it.
-write_sysctl_setting() {
-    local key="$1" value="$2"
-    set_config_value "$SYSCTL_FILE" "$key" "$value" " = " || return 1
-}
-
-add_sysctl_setting() {
-    local key="$1"
-    local value="$2"
-
-    if ((SYSCTL_BACKED_UP == 0)); then
-        backup_system_paths "$SYSCTL_FILE" || return 1
-        SYSCTL_BACKED_UP=1
-    fi
-    ensure_sysctl_file || return 1
-    write_sysctl_setting "$key" "$value" || return 1
-
-    # A failed runtime change must not be reported as completed hardening.
-    local new
-    if ! sysctl -w "$key=$value" >/dev/null 2>&1; then
-        log "FAILED applying runtime sysctl: $key"; return 1
-    fi
-    new=$(sysctl -n "$key") || { log "FAILED reading runtime sysctl: $key"; return 1; }
-    [[ "$new" == "$value" ]] || { log "FAILED verifying runtime sysctl: $key (expected $value, got $new)"; return 1; }
-    log "VERIFIED runtime sysctl: $key=$new"
-}
 
 ###############################################################################
 # Administrator allowlist: sudoers and polkit
@@ -219,44 +177,72 @@ configure_admin_access || exit 1
 # Sysctl hardening (conservative)
 ###############################################################################
 
-log "Applying sysctl hardening..."
+# Forwarding changes reset some IPv4 defaults, so they are listed first.
+SYSCTL_SETTINGS=(
+    net.ipv4.ip_forward=0
+    net.ipv6.conf.all.forwarding=0
+    # IPv4 network hardening
+    net.ipv4.tcp_syncookies=1
+    net.ipv4.conf.all.rp_filter=1
+    net.ipv4.conf.default.rp_filter=1
+    net.ipv4.conf.all.accept_redirects=0
+    net.ipv4.conf.default.accept_redirects=0
+    net.ipv4.conf.all.secure_redirects=0
+    net.ipv4.conf.default.secure_redirects=0
+    net.ipv4.conf.all.accept_source_route=0
+    net.ipv4.conf.default.accept_source_route=0
+    net.ipv4.conf.all.log_martians=1
+    net.ipv4.conf.default.log_martians=1
+    net.ipv4.icmp_echo_ignore_broadcasts=1
+    net.ipv4.icmp_ignore_bogus_error_responses=1
+    net.ipv4.tcp_rfc1337=1
+    net.ipv4.conf.all.send_redirects=0
+    net.ipv4.conf.default.send_redirects=0
+    # IPv6 - light hardening, do NOT disable IPv6
+    net.ipv6.conf.all.accept_redirects=0
+    net.ipv6.conf.default.accept_redirects=0
+    # Kernel info leak / memory protections
+    kernel.kptr_restrict=1
+    kernel.randomize_va_space=2
+    kernel.dmesg_restrict=1
+    kernel.yama.ptrace_scope=1
+    fs.suid_dumpable=0
+    fs.protected_hardlinks=1
+    fs.protected_symlinks=1
+    kernel.sysrq=0
+)
 
-# Forwarding changes reset some IPv4 defaults, so apply them before the rest.
-add_sysctl_setting net.ipv4.ip_forward 0 || exit 1
-add_sysctl_setting net.ipv6.conf.all.forwarding 0 || exit 1
+# Update each setting where it already stands in /etc/sysctl.conf, uncommenting
+# a shipped example instead of adding a duplicate line further down.
+configure_sysctl() {
+    local setting key value
+    [[ ! -L "$SYSCTL_FILE" && ( ! -e "$SYSCTL_FILE" || -f "$SYSCTL_FILE" ) ]] || {
+        log "FAILED: unexpected sysctl configuration layout: $SYSCTL_FILE"; return 1
+    }
+    (umask 022; touch "$SYSCTL_FILE") || { log "FAILED creating $SYSCTL_FILE"; return 1; }
+    for setting in "${SYSCTL_SETTINGS[@]}"; do
+        key=${setting%%=*}
+        value=${setting#*=}
+        set_config_value "$SYSCTL_FILE" "$key" "$value" " = " || return 1
+    done
+}
 
-# IPv4 network hardening
-add_sysctl_setting net.ipv4.tcp_syncookies 1 || exit 1
-add_sysctl_setting net.ipv4.conf.all.rp_filter 1 || exit 1
-add_sysctl_setting net.ipv4.conf.default.rp_filter 1 || exit 1
-add_sysctl_setting net.ipv4.conf.all.accept_redirects 0 || exit 1
-add_sysctl_setting net.ipv4.conf.default.accept_redirects 0 || exit 1
-add_sysctl_setting net.ipv4.conf.all.secure_redirects 0 || exit 1
-add_sysctl_setting net.ipv4.conf.default.secure_redirects 0 || exit 1
-add_sysctl_setting net.ipv4.conf.all.accept_source_route 0 || exit 1
-add_sysctl_setting net.ipv4.conf.default.accept_source_route 0 || exit 1
-add_sysctl_setting net.ipv4.conf.all.log_martians 1 || exit 1
-add_sysctl_setting net.ipv4.conf.default.log_martians 1 || exit 1
-add_sysctl_setting net.ipv4.icmp_echo_ignore_broadcasts 1 || exit 1
-add_sysctl_setting net.ipv4.icmp_ignore_bogus_error_responses 1 || exit 1
-add_sysctl_setting net.ipv4.tcp_rfc1337 1 || exit 1
-add_sysctl_setting net.ipv4.conf.all.send_redirects 0 || exit 1
-add_sysctl_setting net.ipv4.conf.default.send_redirects 0 || exit 1
+# A failed runtime change must not be reported as completed hardening.
+apply_sysctl_runtime() {
+    local setting key value new
+    for setting in "${SYSCTL_SETTINGS[@]}"; do
+        key=${setting%%=*}
+        value=${setting#*=}
+        sysctl -w "$key=$value" >/dev/null 2>&1 || { log "FAILED applying runtime sysctl: $key"; return 1; }
+        new=$(sysctl -n "$key") || { log "FAILED reading runtime sysctl: $key"; return 1; }
+        [[ "$new" == "$value" ]] || { log "FAILED verifying runtime sysctl: $key (expected $value, got $new)"; return 1; }
+        log "VERIFIED runtime sysctl: $key=$new"
+    done
+}
 
-# IPv6 – light hardening, do NOT disable IPv6
-add_sysctl_setting net.ipv6.conf.all.accept_redirects 0 || exit 1
-add_sysctl_setting net.ipv6.conf.default.accept_redirects 0 || exit 1
-
-# Kernel info leak / memory protections
-add_sysctl_setting kernel.kptr_restrict 1 || exit 1
-add_sysctl_setting kernel.randomize_va_space 2 || exit 1
-add_sysctl_setting kernel.dmesg_restrict 1 || exit 1
-add_sysctl_setting kernel.yama.ptrace_scope 1 || exit 1
-add_sysctl_setting fs.suid_dumpable 0 || exit 1
-add_sysctl_setting fs.protected_hardlinks 1 || exit 1
-add_sysctl_setting fs.protected_symlinks 1 || exit 1
-add_sysctl_setting kernel.sysrq 0 || exit 1
-
+log "Applying sysctl hardening to $SYSCTL_FILE..."
+audit_file_change "$SYSCTL_FILE" configure_sysctl || exit 1
+apply_sysctl_runtime || exit 1
 log "Sysctl hardening complete."
 
 ###############################################################################

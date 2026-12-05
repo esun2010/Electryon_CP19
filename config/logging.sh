@@ -192,6 +192,14 @@ audit_file_mode() {
 
 audit_chmod() {
     local mode="$1" path="$2" old new
+    # A link has no mode of its own, and its target may live outside the
+    # configuration tree it stands for (/etc/resolv.conf -> /run/systemd/
+    # resolve/stub-resolv.conf), where the owner rewrites it anyway. Report it
+    # instead of chmod-ing through the link, which would also hand the snapshot
+    # a link it cannot restore faithfully.
+    [[ ! -L "$path" ]] || {
+        log "SKIPPED symbolic link, set the mode on its target: $path -> $(readlink -- "$path")"; return 0;
+    }
     old=$(audit_file_mode "$path") || { log "FAILED reading permissions: $path"; return 1; }
     # Directory mode changes are logged; do not recursively copy their contents.
     if [[ -f "$path" && "$old" != "$mode" ]]; then

@@ -113,6 +113,9 @@ def excluded_paths(category: str) -> set[str]:
     paths = set(EXCLUDED)
     if category == "ownership":
         paths.add("/var")
+        # Home directories are per-user by design, so their owners never match
+        # a system baseline; skip the whole tree for this category.
+        paths.add("/home")
         user_home = dashboard_user_home()
         if user_home:
             paths.add(user_home)

@@ -134,20 +134,72 @@ privileged_group() {
     case "$1" in root|sudo|wheel|admin|docker|lxd|incus-admin|disk) return 0;; *) return 1;; esac
 }
 
+# Local sudoers policy: the main file plus its drop-ins. Override only for an
+# isolated test.
+: "${CP_SUDOERS_FILES:=/etc/sudoers /etc/sudoers.d/*}"
+
+# Administrative privilege comes from a rule that names the account or one of
+# its groups. The policy is read as text because asking sudo to list another
+# user's privileges exits successfully even when it answers "not allowed", and
+# because a wildcard rule covers every account and so cannot be reported as a
+# finding about one of them.
+has_sudoers_grant() {
+    local user="$1" groups="$2" file group specs
+    specs="$user"
+    for group in $groups; do specs+=",%$group"; done
+    for file in $CP_SUDOERS_FILES; do
+        [[ -f "$file" && ! -L "$file" ]] || continue
+        if awk -v specs="$specs" '
+            function trim(text) { sub(/^[[:space:]]+/, "", text); sub(/[[:space:]]+$/, "", text); return text }
+            function grants(line,    at, rest, users, wanted, tokens, count, total, i, j, token) {
+                line = trim(line)
+                if (line == "" || line ~ /^#/) return 0
+                # Defaults and alias definitions are not per-account rules.
+                if (line ~ /^Defaults([[:space:]:@!>]|$)/) return 0
+                if (line ~ /^(User|Runas|Host|Cmnd)_Alias([[:space:]=]|$)/) return 0
+                at = index(line, "=")
+                if (at < 2) return 0
+                # A rule that grants nothing but denies every command is not access.
+                rest = trim(substr(line, at + 1))
+                if (rest ~ /^(\([^)]*\)[[:space:]]*)?!ALL[[:space:]]*$/) return 0
+                # The user list is everything before the trailing host list.
+                users = trim(substr(line, 1, at - 1))
+                if (users !~ /[[:space:]]/) return 0
+                sub(/[[:space:]]+[^[:space:]]+$/, "", users)
+                count = split(specs, wanted, ",")
+                total = split(users, tokens, ",")
+                for (i = 1; i <= total; i++) {
+                    token = trim(tokens[i])
+                    if (token == "" || token ~ /^!/) continue
+                    # A wildcard grants every account; that rule needs its own
+                    # review instead of a finding for each account it covers.
+                    if (token == "ALL") continue
+                    for (j = 1; j <= count; j++) if (token == wanted[j]) return 1
+                }
+                return 0
+            }
+            {
+                text = $0
+                if (substr(text, length(text), 1) == "\\") {
+                    buffer = buffer " " substr(text, 1, length(text) - 1)
+                    next
+                }
+                buffer = buffer " " text
+                if (grants(buffer)) { found = 1; exit 0 }
+                buffer = ""
+            }
+            END { if (!found) found = grants(buffer); exit (found ? 0 : 1) }
+        ' "$file"; then return 0; fi
+    done
+    return 1
+}
+
 has_admin_access() {
-    local user="$1" uid="$2" groups group grants
+    local user="$1" uid="$2" groups group config token
     [[ "$uid" != 0 ]] || return 0
     groups=$(id -nG "$user") || return 2
     for group in $groups; do privileged_group "$group" && return 0; done
-    if command -v sudo >/dev/null; then
-        if grants=$(LC_ALL=C sudo -n -l -U "$user" 2>&1); then
-            # Include command-specific direct sudo grants, not just sudo/wheel.
-            if awk '/^[[:space:]]*\(/ && $0 !~ /\)[[:space:]]*!ALL[[:space:]]*$/ {found=1} END {exit !found}' <<< "$grants"; then return 0; fi
-        elif [[ "$grants" != *'not allowed to run sudo'* && "$grants" != *'is not in the sudoers file'* ]]; then
-            log "FAILED inspecting sudo privileges for $user" >&2; return 2
-        fi
-    fi
-    local config token
+    has_sudoers_grant "$user" "$groups" && return 0
     for config in /etc/doas.conf; do
         [[ -f "$config" ]] || continue
         for token in "$user" $groups; do

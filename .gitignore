@@ -18,6 +18,12 @@
 /compare/compare_services.txt
 /compare/compare_systemd_units.txt
 
+# Generated permission inventories and findings
+/compare/permissions/unsafe_world_writable.txt
+/compare/permissions/unsafe_suid.txt
+/compare/permissions/unsafe_sgid.txt
+/compare/permissions/unsafe_ownership.txt
+
 # Dashboard state
 /main/.webapp_state.json
 
