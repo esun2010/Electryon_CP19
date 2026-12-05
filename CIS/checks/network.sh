@@ -63,32 +63,6 @@ cis_net_xinetd() {
     cis_service_unused 'xinetd' '' 'xinetd'
 }
 
-cis_client_absent() {
-    local label=$1 binary=$2
-    shift 2
-    local package found=()
-    local -a packages=("$@")
-    command -v dpkg-query >/dev/null 2>&1 || {
-        printf 'dpkg-query is unavailable\n'
-        return 2
-    }
-    for package in "${packages[@]}"; do
-        if [[ $(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null) == installed ]]; then
-            found+=("$package")
-        fi
-    done
-    if command -v "$binary" >/dev/null 2>&1; then
-        found+=("$binary")
-    fi
-    if ((${#found[@]})); then
-        printf 'installed: %s\n' \
-            "$(printf '%s\n' "${found[@]}" | sort -u | tr '\n' ' ' | sed 's/[[:space:]]*$//')"
-        return 1
-    fi
-    printf 'no %s package or binary is present\n' "$label"
-    return 0
-}
-
 cis_net_rsh_client() {
     cis_client_absent 'rsh client' rsh rsh-client rsh-redone-client
 }

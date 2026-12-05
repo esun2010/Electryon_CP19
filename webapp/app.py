@@ -974,7 +974,10 @@ def dashboard():
     if _authorized_accounts_needs_setup() and not session.get("authorized_accounts_prompted"):
         session["authorized_accounts_prompted"] = True
         return redirect(url_for("edit_input", relpath=AUTHORIZED_ACCOUNTS_FILE, required="1"))
-    return render_template("dashboard.html", tasks=_all_tasks(), inputs=INPUT_FILES, aggregate=aggregate, selected_distribution=selected_distribution)
+    # The manual selector is a fallback: it only appears when automatic
+    # detection fails, because the baseline comparisons need a matching distro.
+    distribution_error = _distribution() not in {"ubuntu", "debian", "mint"}
+    return render_template("dashboard.html", tasks=_all_tasks(), inputs=INPUT_FILES, aggregate=aggregate, selected_distribution=selected_distribution, distribution_error=distribution_error)
 
 
 @app.post("/run/<path:script>")

@@ -252,3 +252,215 @@ cis_package_installed() {
     command -v dpkg-query >/dev/null 2>&1 || return 2
     [[ $(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null) == installed ]]
 }
+
+# Report installed client packages or binaries: 0 absent, 1 present, 2 unknown.
+cis_client_absent() {
+    local label=$1 binary=$2
+    shift 2
+    local package
+    local -a packages=("$@") found=()
+    command -v dpkg-query >/dev/null 2>&1 || { printf 'dpkg-query is unavailable\n'; return 2; }
+    for package in "${packages[@]}"; do
+        if [[ $(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null) == installed ]]; then
+            found+=("$package")
+        fi
+    done
+    if [[ -n $binary ]] && command -v "$binary" >/dev/null 2>&1; then
+        found+=("$binary")
+    fi
+    if ((${#found[@]})); then
+        printf 'installed: %s\n' \
+            "$(printf '%s\n' "${found[@]}" | sort -u | tr '\n' ' ' | sed 's/[[:space:]]*$//')"
+        return 1
+    fi
+    printf 'no %s package or binary is present\n' "$label"
+    return 0
+}
+
+# 0 when the installed package already matches the version APT offers.
+cis_package_current() {
+    local package=$1 installed candidate
+    command -v dpkg-query >/dev/null 2>&1 || { printf 'dpkg-query is unavailable\n'; return 2; }
+    command -v apt-cache >/dev/null 2>&1 || { printf 'apt-cache is unavailable\n'; return 2; }
+    installed=$(dpkg-query -W -f='${Version}' "$package" 2>/dev/null) || {
+        printf '%s is not installed\n' "$package"
+        return 1
+    }
+    candidate=$(apt-cache policy "$package" 2>/dev/null | awk '/^ *Candidate:/ { print $2; exit }')
+    if [[ -z $candidate || $candidate == '(none)' ]]; then
+        printf 'the available version of %s could not be determined\n' "$package"
+        return 2
+    fi
+    if [[ $installed == "$candidate" ]]; then
+        printf '%s is up to date (%s)\n' "$package" "$installed"
+        return 0
+    fi
+    printf '%s installed %s, available %s\n' "$package" "$installed" "$candidate"
+    return 1
+}
+
+# Ownership and mode ceiling for a directory.
+cis_dir_access() {
+    local path=$1 mask=$2 groups=$3 info mode owner group
+    local -a problems=()
+    [[ -e $path ]] || { printf '%s is missing\n' "$path"; return 1; }
+    [[ -d $path ]] || { printf '%s is not a directory\n' "$path"; return 2; }
+    info=$(stat -L -c '%a %U %G' -- "$path" 2>/dev/null) || {
+        printf 'cannot read ownership of %s\n' "$path"
+        return 2
+    }
+    read -r mode owner group <<< "$info"
+    [[ $owner == root ]] || problems+=("owner is $owner")
+    [[ " $groups " == *" $group "* ]] || problems+=("group is $group")
+    if (( (8#$mode & 8#$mask) != 0 )); then
+        problems+=("mode is $mode")
+    fi
+    if ((${#problems[@]})); then
+        printf '%s: %s\n' "$path" "${problems[*]}"
+        return 1
+    fi
+    printf '%s is %s %s:%s\n' "$path" "$mode" "$owner" "$group"
+    return 0
+}
+
+# The filesystem actually holding a path and its mount options.
+cis_mount_target() {
+    findmnt -n -o TARGET --target "$1" 2>/dev/null
+}
+
+cis_mount_options() {
+    findmnt -n -o OPTIONS --target "$1" 2>/dev/null
+}
+
+# 0 when the filesystem holding a path carries a mount option.
+cis_check_mount_option() {
+    local path=$1 option=$2 options target
+    command -v findmnt >/dev/null 2>&1 || { printf 'findmnt is unavailable\n'; return 2; }
+    options=$(cis_mount_options "$path") || {
+        printf 'cannot read the mount options for %s\n' "$path"
+        return 2
+    }
+    target=$(cis_mount_target "$path") || target=$path
+    if [[ ",$options," == *",$option,"* ]]; then
+        printf '%s (%s) has %s\n' "$path" "$target" "$option"
+        return 0
+    fi
+    printf '%s (%s) is mounted without %s: %s\n' "$path" "$target" "$option" "$options"
+    return 1
+}
+
+# Kernel arguments from the running system and the boot configuration.
+cis_kernel_arguments() {
+    local found=0 line
+    if [[ -r /proc/cmdline ]]; then
+        tr ' ' '\n' < /proc/cmdline
+        found=1
+    fi
+    if [[ -r /etc/default/grub ]]; then
+        while IFS= read -r line; do
+            case $line in
+                *GRUB_CMDLINE_LINUX=*)
+                    line=${line#*GRUB_CMDLINE_LINUX=}
+                    line=${line#\"}
+                    line=${line%\"}
+                    tr ' ' '\n' <<< "$line"
+                    found=1
+                    ;;
+            esac
+        done < /etc/default/grub
+    fi
+    if [[ -r /boot/grub/grub.cfg ]]; then
+        awk '/^[[:space:]]*linux[[:space:]]/ { for (i = 2; i <= NF; i++) print $i }' /boot/grub/grub.cfg
+        found=1
+    fi
+    ((found))
+}
+
+# Active audit rules from the rules.d drop-ins and the merged rules file.
+cis_audit_rules() {
+    local file
+    for file in /etc/audit/rules.d/*.rules /etc/audit/audit.rules; do
+        [[ -f $file && -r $file ]] || continue
+        awk '{ line = $0; sub(/#.*/, "", line); if (line ~ /[^[:space:]]/) print line }' "$file"
+    done
+}
+
+# Last umask value configured in the given files.
+cis_umask_value() {
+    local file line last=
+    for file in "$@"; do
+        [[ -f $file && -r $file ]] || continue
+        while IFS= read -r line; do
+            line=${line%%#*}
+            [[ $line =~ ^[[:space:]]*umask[[:space:]]+([0-7]{3,4}) ]] || continue
+            last=${BASH_REMATCH[1]}
+        done < "$file"
+    done
+    [[ -n $last ]] || return 1
+    printf '%s\n' "$last"
+}
+
+# Active sudoers lines matching a pattern: 0 found, 1 none, 2 unreadable.
+cis_sudoers_lines() {
+    local pattern=$1 path line found=0
+    [[ -f /etc/sudoers ]] || { printf '/etc/sudoers is missing\n'; return 2; }
+    [[ -r /etc/sudoers ]] || { printf '/etc/sudoers is unreadable; run the audit as root\n'; return 2; }
+    for path in /etc/sudoers /etc/sudoers.d/*; do
+        [[ -f $path ]] || continue
+        [[ -r $path ]] || { printf '%s is unreadable; run the audit as root\n' "$path"; return 2; }
+        while IFS= read -r line || [[ -n $line ]]; do
+            [[ $line =~ ^[[:space:]]*# ]] && continue
+            if [[ $line =~ $pattern ]]; then
+                printf '%s\n' "$line"
+                found=1
+            fi
+        done < "$path"
+    done
+    ((found))
+}
+
+# 0 when a unit is both active and enabled, with the reason otherwise.
+cis_unit_active_enabled() {
+    local unit=$1
+    systemctl is-active --quiet "$unit" 2>/dev/null || {
+        printf '%s is not active\n' "$unit"
+        return 1
+    }
+    systemctl is-enabled --quiet "$unit" 2>/dev/null || {
+        printf '%s is not enabled\n' "$unit"
+        return 1
+    }
+    printf '%s is active and enabled\n' "$unit"
+    return 0
+}
+
+# Numeric sysctl value; 2 when it cannot be read.
+cis_sysctl_value() {
+    local key=$1 value
+    command -v sysctl >/dev/null 2>&1 || { printf 'sysctl is unavailable\n'; return 2; }
+    value=$(cis_run sysctl -n "$key" 2>/dev/null) || {
+        printf 'cannot read %s\n' "$key"
+        return 2
+    }
+    printf '%s\n' "$value"
+}
+
+# Compare one or more key=value sysctl expectations.
+cis_sysctl_equals() {
+    local -a settings=("$@")
+    local setting key expected value status failed=0 report=()
+    for setting in "${settings[@]}"; do
+        key=${setting%%=*}
+        expected=${setting#*=}
+        value=$(cis_sysctl_value "$key")
+        status=$?
+        if ((status != 0)); then
+            printf '%s\n' "$value"
+            return 2
+        fi
+        report+=("$key=$value")
+        [[ $value == "$expected" ]] || failed=1
+    done
+    printf '%s\n' "${report[*]}"
+    ((failed == 0))
+}

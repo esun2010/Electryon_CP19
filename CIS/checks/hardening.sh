@@ -120,35 +120,6 @@ cis_check_su_restricted() {
     return 1
 }
 
-cis_sysctl_value() {
-    local key=$1 value
-    command -v sysctl >/dev/null 2>&1 || { printf 'sysctl is unavailable\n'; return 2; }
-    value=$(cis_run sysctl -n "$key" 2>/dev/null) || {
-        printf 'cannot read %s\n' "$key"
-        return 2
-    }
-    printf '%s\n' "$value"
-}
-
-cis_sysctl_equals() {
-    local -a settings=("$@")
-    local setting key expected value status report=() failed=0
-    for setting in "${settings[@]}"; do
-        key=${setting%%=*}
-        expected=${setting#*=}
-        value=$(cis_sysctl_value "$key")
-        status=$?
-        if ((status != 0)); then
-            printf '%s\n' "$value"
-            return 2
-        fi
-        report+=("$key=$value")
-        [[ $value == "$expected" ]] || failed=1
-    done
-    printf '%s\n' "${report[*]}"
-    ((failed == 0))
-}
-
 cis_check_ip_forwarding() {
     cis_sysctl_equals net.ipv4.ip_forward=0
 }
