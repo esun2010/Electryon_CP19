@@ -135,8 +135,9 @@
 # allow MULTICAST mDNS for service discovery
 -A ufw6-before-input -p udp -d ff02::fb --dport 5353 -j ACCEPT
 
-# allow MULTICAST UPnP for service discovery
--A ufw6-before-input -p udp -d ff02::f --dport 1900 -j ACCEPT
+# UPnP/SSDP service discovery is disabled in this hardened baseline: it
+# advertises every UPnP service on the link and is a common LAN exposure.
+#-A ufw6-before-input -p udp -d ff02::f --dport 1900 -j ACCEPT
 
 # don't delete the 'COMMIT' line or these rules won't be processed
 COMMIT

@@ -1,1 +1,1 @@
-APT::Authentication::TrustCDROM "true";
+APT::Authentication::TrustCDROM "false";

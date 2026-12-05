@@ -21,7 +21,7 @@ SHELL=/bin/sh
 #
 # The number of days after a password expires until the account 
 # is permanently disabled
-# INACTIVE=-1
+INACTIVE=30
 #
 # The default expire date
 # EXPIRE=

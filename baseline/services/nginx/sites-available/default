@@ -45,6 +45,10 @@ server {
 
 	server_name _;
 
+	# Do not let browsers MIME-sniff responses or frame this site.
+	add_header X-Content-Type-Options nosniff always;
+	add_header X-Frame-Options SAMEORIGIN always;
+
 	location / {
 		# First attempt to serve request as file, then
 		# as directory, then fall back to displaying a 404.

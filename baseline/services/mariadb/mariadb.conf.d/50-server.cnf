@@ -20,11 +20,17 @@ basedir                 = /usr
 
 # Broken reverse DNS slows down connections considerably and name resolve is
 # safe to skip if there are no "host by domain name" access grants
-#skip-name-resolve
+skip-name-resolve
 
 # Instead of skip-networking the default is now to listen only on
 # localhost which is more compatible and is not less secure.
 bind-address            = 127.0.0.1
+
+# Hardening: no server-side file import, never follow symbolic links.
+local-infile            = 0
+symbolic-links          = 0
+# Uncomment to confine file import/export to a single trusted directory:
+#secure-file-priv       = /var/lib/mysql-files
 
 #
 # * Fine Tuning

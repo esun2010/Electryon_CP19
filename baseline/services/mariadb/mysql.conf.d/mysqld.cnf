@@ -30,6 +30,11 @@ user		= mysql
 # localhost which is more compatible and is not less secure.
 bind-address		= 127.0.0.1
 mysqlx-bind-address	= 127.0.0.1
+
+# Hardening: no server-side file import.
+local-infile		= 0
+# Uncomment to confine file import/export to a single trusted directory:
+# secure-file-priv	= /var/lib/mysql-files
 #
 # * Fine Tuning
 #

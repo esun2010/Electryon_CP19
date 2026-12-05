@@ -19,11 +19,11 @@
 Include /etc/ssh/ssh_config.d/*.conf
 
 Host *
-#   ForwardAgent no
+    ForwardAgent no
 #   ForwardX11 no
 #   ForwardX11Trusted yes
 #   PasswordAuthentication yes
-#   HostbasedAuthentication no
+    HostbasedAuthentication no
 #   GSSAPIAuthentication no
 #   GSSAPIDelegateCredentials no
 #   GSSAPIKeyExchange no
@@ -49,4 +49,4 @@ Host *
 #   UserKnownHostsFile ~/.ssh/known_hosts.d/%k
     SendEnv LANG LC_* COLORTERM NO_COLOR
     HashKnownHosts yes
-    GSSAPIAuthentication yes
+    GSSAPIAuthentication no
