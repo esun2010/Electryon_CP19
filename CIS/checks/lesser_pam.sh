@@ -52,11 +52,11 @@ cis_check_pwhistory_remember() {
     [[ -n $rules ]] || { printf 'pam_pwhistory is not in the password stack\n'; return 1; }
     value=$(grep -oE '(^|[[:space:]])remember=[0-9]+' <<< "$rules" | tail -n 1 | sed 's/.*remember=//')
     [[ -n $value ]] || { printf 'pam_pwhistory does not set remember\n'; return 1; }
-    if ((10#$value >= 10)); then
+    if ((10#$value >= 12)); then
         printf 'password history remembers %s passwords\n' "$value"
         return 0
     fi
-    printf 'pam_pwhistory remember=%s (expected 10 or more)\n' "$value"
+    printf 'pam_pwhistory remember=%s (expected 12 or more)\n' "$value"
     return 1
 }
 
