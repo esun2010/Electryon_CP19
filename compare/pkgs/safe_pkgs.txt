@@ -2136,7 +2136,6 @@ python3-venv
 python3-wheel
 python3.10-dev
 python3.10-venv
-youtube-dl
 zlib1g-dev
 
 # Additional trusted packages

@@ -13,12 +13,13 @@ source "$SCRIPT_DIR/service_helpers/distribution.sh"
 load_distribution || exit 1
 source "$SCRIPT_DIR/service_helpers/task_paths.sh"
 # CyberPatriot scoring tasks.
-ORDER=(usr mp3 ker sys pol log per cpkg ww suid sgid own csvc csysd)
+ORDER=(usr mp3 ker sys pol log per bsvc cpkg ww suid sgid own csvc csysd)
 declare -A SCRIPT_MAP=(
     [sys]=config/system_hardening.sh
     [ker]=config/kernel.sh
     [log]=config/login.sh
     [per]=config/file_permissions.sh
+    [bsvc]=config/basic_services.sh
     [pol]=password_management/pwd_policy.sh
     [usr]=user_management/user_management.sh
     [mp3]=rm_stuff/rm_mp3+.sh
@@ -38,6 +39,7 @@ declare -A DESCRIPTION=(
     [pol]='Password Policy'
     [log]='Guest Login'
     [per]='File Permissions'
+    [bsvc]='Basic Services'
     [cpkg]='Package Comparison'
     [ww]='World-Writable Files'
     [suid]='SUID Files'

@@ -272,7 +272,7 @@ cis_svc_apache_config_dir() {
     local root
     cis_apache_gate || return $?
     root=$(cis_apache_root) || { printf 'no Apache configuration directory is present\n'; return 2; }
-    cis_dir_access "$root" 0077 root
+    cis_dir_access_modes "$root" '700 740 750' root
 }
 
 # ---------------------------------------------------------------------------

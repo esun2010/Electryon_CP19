@@ -136,9 +136,18 @@ textarea:focus { border-color: white; box-shadow: 0 0 0 2px rgba(255,255,255,.13
 .baseline-layout{grid-template-columns:var(--tree-width,26%) 10px minmax(0,1fr)}
 .baseline-splitter{align-self:stretch;min-height:120px;background:rgba(255,255,255,.16);border-radius:6px;cursor:col-resize;touch-action:none}
 .baseline-splitter:hover,.baseline-splitter:focus-visible{background:rgba(255,255,255,.45);outline:none}
-.baseline-splitter.horizontal{width:100%;height:10px;min-height:10px;margin-top:10px;cursor:row-resize}
 body.baseline-resizing{user-select:none;cursor:col-resize}
 body.baseline-resizing.baseline-resizing-rows{cursor:row-resize}
 body.baseline-resizing *{cursor:inherit!important}
-.diff-view,#current{height:var(--diff-height,62vh)}
+.diff-view,#current{height:62vh}
 @media(max-width:800px){.baseline-splitter{display:none}.baseline-layout{grid-template-columns:minmax(0,1fr)}}
+/* Home viewer rows: keep each entry on one line so the Hide button sits beside
+   the name instead of being squeezed into a one-character-wide column. */
+.tree-row{display:flex;align-items:flex-start;gap:6px}
+.tree-row>button:not(.tree-hide-button){flex:1 1 auto;min-width:0;text-align:left}
+.tree-hide-button{flex:0 0 auto;white-space:nowrap;align-self:flex-start}
+/* Second left/right splitter: the safe baseline and current VM panes share the
+   content width, so one long line no longer starves the other pane. */
+.diff-columns{grid-template-columns:minmax(0,var(--diff-left,50%)) 10px minmax(0,1fr)}
+.diff-columns>.baseline-splitter{min-height:120px}
+@media(max-width:800px){.diff-columns{grid-template-columns:minmax(0,1fr)}}

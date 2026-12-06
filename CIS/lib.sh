@@ -323,6 +323,31 @@ cis_dir_access() {
     return 0
 }
 
+# Ownership and an explicit list of acceptable modes for a directory.
+cis_dir_access_modes() {
+    local path=$1 modes=$2 groups=$3 info mode owner group expected
+    local -a problems=() allowed=()
+    [[ -e $path ]] || { printf '%s is missing\n' "$path"; return 1; }
+    [[ -d $path ]] || { printf '%s is not a directory\n' "$path"; return 2; }
+    info=$(stat -L -c '%a %U %G' -- "$path" 2>/dev/null) || {
+        printf 'cannot read ownership of %s\n' "$path"
+        return 2
+    }
+    read -r mode owner group <<< "$info"
+    read -ra allowed <<< "$modes"
+    expected=$(printf '%s, ' "${allowed[@]}")
+    expected=${expected%, }
+    [[ $owner == root ]] || problems+=("owner is $owner")
+    [[ " $groups " == *" $group "* ]] || problems+=("group is $group")
+    [[ " $modes " == *" $mode "* ]] || problems+=("mode is $mode, expected one of $expected")
+    if ((${#problems[@]})); then
+        printf '%s: %s\n' "$path" "${problems[*]}"
+        return 1
+    fi
+    printf '%s is %s %s:%s\n' "$path" "$mode" "$owner" "$group"
+    return 0
+}
+
 # The filesystem actually holding a path and its mount options.
 cis_mount_target() {
     findmnt -n -o TARGET --target "$1" 2>/dev/null

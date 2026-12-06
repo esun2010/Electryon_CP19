@@ -35,9 +35,12 @@
         if ($0 ~ /pam_pwhistory\.so/) {
             history++
             history_line=password
+            history_remember=""
+            for (i=4; i<=NF; i++) if ($i ~ /^remember=[0-9]+$/) history_remember=substr($i, 10)+0
             # The managed stack is created later in this run; only the final
-            # strict check may require its exact options.
-            if (strict && ($0 !~ /remember=5/ || $0 !~ /use_authtok/ || $0 !~ /enforce_for_root/)) mark_bad()
+            # strict check may require its exact options and history depth.
+            if (strict && (history_remember == "" || history_remember < 10 ||
+                $0 !~ /use_authtok/ || $0 !~ /enforce_for_root/)) mark_bad()
         }
         if ($0 ~ /pam_unix\.so/) unix_line=password
     }

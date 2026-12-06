@@ -116,7 +116,7 @@ lock_root_password || exit 1
 configure_pwquality() {
     local setting
     for setting in minlen:14 dcredit:-1 ucredit:-1 lcredit:-1 ocredit:-1 \
-        difok:4 maxrepeat:3 dictcheck:1 usercheck:1 enforcing:1; do
+        difok:4 maxrepeat:3 maxsequence:3 dictcheck:1 usercheck:1 enforcing:1; do
         set_policy_value /etc/security/pwquality.conf "${setting%%:*}" "${setting#*:}" ' = ' || return 1
     done
 }
@@ -184,7 +184,7 @@ restore_common_pam_stacks() {
     return "$status"
 }
 
-# Remove null-password allowances and enforce a five-password history. Keep
+# Remove null-password allowances and enforce a ten-password history. Keep
 # pam-auth-update's generated service ordering and all unrelated module options.
 configure_common_auth() {
     local file=/etc/pam.d/common-auth temporary
@@ -214,7 +214,7 @@ configure_common_password() {
                 sub(/[[:space:]]*$/, " enforce_for_root", line)
             }
             if (!history_added && $1 == "password" && line ~ /pam_unix\.so/) {
-                print "password required pam_pwhistory.so remember=5 use_authtok enforce_for_root"
+                print "password required pam_pwhistory.so remember=10 use_authtok enforce_for_root"
                 history_added=1
             }
             print line comment
@@ -298,5 +298,5 @@ log 'Configured login.defs, pwquality.conf and faillock.conf, creating missing f
 log 'Password quality enabled: minimum 14 characters with upper/lowercase, digit and special character'
 log 'Local-account lockout enabled: 3 failures in 900 seconds, unlocked after 900 seconds; existing root-lockout policy retained'
 log 'Failed-login counter resets after a successful login (pam_faillock authsucc profile)'
-log 'Password history enabled: previous 5 passwords rejected; complexity enforced for root and other users; null-password authentication disabled'
+log 'Password history enabled: previous 10 passwords rejected; complexity enforced for root and other users; null-password authentication disabled'
 log 'Protected existing PAM modules, PAM/security configuration and authentication logs'
