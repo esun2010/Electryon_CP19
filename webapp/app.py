@@ -40,8 +40,8 @@ app.secret_key = os.environ.get("CYBERPATRIOT_FLASK_SECRET", "local-cyberpatriot
 
 # Dashboard order follows the requested task flow.
 TASKS = [
-    {"id": "usr", "name": "User Management", "script": "user_management/user_management.sh", "logs": ["log/unauth_users(2).txt", "log/unauth_admins(2).txt", "log/unsafe_users.txt"], "edit_lists": [("Edit Authorized Accounts", "input/authorized_accounts.txt"), ("Edit User Candidates", "log/unauth_users(2).txt"), ("Edit Admin Candidates", "log/unauth_admins(2).txt")], "second": {"name": "User Cleanup", "script": "user_management/user_management_2.sh", "logs": ["log/user_management(2).txt"]}},
-    {"id": "mp3", "name": "Media Inventory", "script": "rm_stuff/rm_mp3+.sh", "logs": ["log/media_files(2).txt", "log/prohibited_files.txt"], "edit_lists": [("Review Unsafe Files", "log/prohibited_files.txt")], "second": {"name": "Media Cleanup", "script": "rm_stuff/rm_mp3+_2.sh", "logs": ["log/media_cleanup(2).txt"]}},
+    {"id": "usr", "name": "User Management", "script": "user_management/user_management.sh", "logs": ["log/unsafe_users.txt"], "edit_lists": [("Edit Authorized Accounts", "input/authorized_accounts.txt"), ("Edit Unauth Users", "log/unauth_users(2).txt"), ("Edit Unauth Admins", "log/unauth_admins(2).txt")], "second": {"name": "User Cleanup", "script": "user_management/user_management_2.sh", "logs": ["log/user_management(2).txt"]}},
+    {"id": "mp3", "name": "Media Inventory", "script": "rm_stuff/rm_mp3+.sh", "logs": ["log/media_files(2).txt"], "edit_lists": [("Edit Files to Remove", "log/prohibited_files.txt")], "second": {"name": "Media Cleanup", "script": "rm_stuff/rm_mp3+_2.sh", "logs": ["log/media_cleanup(2).txt"]}},
     {"id": "ker", "name": "Kernel Hardening", "script": "config/kernel.sh", "configs": ["/etc/sysctl.conf", "/etc/sudoers", "/etc/polkit-1/rules.d/00-cyberpatriot-admins.rules", "/etc/fstab"]},
     {"id": "sys", "name": "System Components", "script": "config/system_hardening.sh", "configs": ["/etc/nsswitch.conf", "/etc/ssl/openssl.cnf", "/etc/ssl/private", "/etc/ssl/certs", "/etc/ssl/untrusted", "/etc/default/grub", "/boot/grub/grub.cfg", "/boot/grub2/grub.cfg", "/boot/loader/entries", "/etc/selinux/config", "/etc/dhcp/dhclient.conf", "/etc/dhcp/dhclient-enter-hooks.d", "/etc/dhcp/dhclient-exit-hooks.d", "/etc/sysctl.conf", "/etc/fstab", "/etc/hosts", "/usr/lib/systemd/system", "/usr/share/ca-certificates", "/etc/pki", "/usr/local/share/ca-certificates", "/etc/rc.d"]},
     {"id": "pol", "name": "Password Policy", "script": "password_management/pwd_policy.sh", "configs": ["/etc/login.defs", "/etc/security/pwquality.conf", "/etc/security/faillock.conf", "/etc/pam.d/common-auth", "/etc/pam.d/common-account", "/etc/pam.d/common-password", "/etc/pam.d/common-session", "/etc/pam.d/common-session-noninteractive", "/usr/share/pam-configs/cyberpatriot-faillock-preauth", "/usr/share/pam-configs/cyberpatriot-faillock-authfail", "/etc/pam.d/passwd", "/etc/apt", "/var/lib/pam", "/etc/shadow"]},
@@ -55,15 +55,19 @@ TASKS = [
         {"name": "Non-Root Ownership", "script": "compare/compare_ownership.sh", "logs": ["compare/permissions/unsafe_ownership.txt", "log/ownership_log.txt"], "configs": ["compare/permissions/safe_ownership.txt"]},
     ]},
     {"id": "csvc", "name": "Service Comparison", "script": "compare/compare_services.sh", "logs": ["log/services_log.txt"]},
-    {"id": "csysd", "name": "Systemd Comparison", "script": "compare/compare_systemd_units.sh", "logs": ["log/systemd_units_log.txt"], "edit_lists": [("Edit Safe Units", "compare/systemd_units/safe_systemd_units.txt"), ("Edit Safe Timers", "compare/systemd_units/safe_systemd_timers.txt")]},
-    {"id": "cishigh", "name": "High Priority", "script": "CIS/high_priority.sh", "logs": ["log/cis_primary_log.txt", "log/manual_checks_high_priority.txt"], "group": "CIS Benchmarks", "group_note": "Automated read-only checks for each benchmark tier. Every tier has its own run, report and manual review list."},
-    {"id": "cislesser", "name": "Lesser Priority", "script": "CIS/lesser_priority.sh", "logs": ["log/cis_lesser_priority_log.txt", "log/manual_checks_lesser_priority.txt"], "group": "CIS Benchmarks", "group_note": "Automated read-only checks for each benchmark tier. Every tier has its own run, report and manual review list."},
-    {"id": "cislow", "name": "Low Priority", "script": "CIS/low_priority.sh", "logs": ["log/cis_low_priority_log.txt", "log/manual_checks_low_priority.txt"], "group": "CIS Benchmarks", "group_note": "Automated read-only checks for each benchmark tier. Every tier has its own run, report and manual review list."},
-    {"id": "cissvcssh", "name": "SSH Server CIS Checks", "script": "CIS/ssh_checks.sh", "logs": ["log/cis_service_ssh_log.txt", "log/manual_checks_service_ssh.txt"], "group": "Service CIS Checks", "group_note": "One section per service: run only the services this scenario uses. Each service has its own report and manual review list."},
-    {"id": "cissvcapache", "name": "Apache CIS Checks", "script": "CIS/apache_checks.sh", "logs": ["log/cis_service_apache_log.txt", "log/manual_checks_service_apache.txt"], "group": "Service CIS Checks", "group_note": "One section per service: run only the services this scenario uses. Each service has its own report and manual review list."},
-    {"id": "cissvcnginx", "name": "Nginx CIS Checks", "script": "CIS/nginx_checks.sh", "logs": ["log/cis_service_nginx_log.txt", "log/manual_checks_service_nginx.txt"], "group": "Service CIS Checks", "group_note": "One section per service: run only the services this scenario uses. Each service has its own report and manual review list."},
-    {"id": "cissvcmariadb", "name": "MariaDB CIS Checks", "script": "CIS/mariadb_checks.sh", "logs": ["log/cis_service_mariadb_log.txt", "log/manual_checks_service_mariadb.txt"], "group": "Service CIS Checks", "group_note": "One section per service: run only the services this scenario uses. Each service has its own report and manual review list."},
-    {"id": "cissvcmysql", "name": "MySQL CIS Checks", "script": "CIS/mysql_checks.sh", "logs": ["log/cis_service_mysql_log.txt", "log/manual_checks_service_mysql.txt"], "group": "Service CIS Checks", "group_note": "One section per service: run only the services this scenario uses. Each service has its own report and manual review list."},
+    {"id": "csysd", "name": "Systemd Comparison", "script": "compare/compare_systemd_units.sh", "logs": ["log/systemd_units_log.txt"]},
+    {"id": "cis", "name": "CIS Benchmarks", "scripts": [
+        {"name": "High Priority", "script": "CIS/high_priority.sh", "logs": ["log/cis_primary_log.txt", "log/manual_checks_high_priority.txt"]},
+        {"name": "Lesser Priority", "script": "CIS/lesser_priority.sh", "logs": ["log/cis_lesser_priority_log.txt", "log/manual_checks_lesser_priority.txt"]},
+        {"name": "Low Priority", "script": "CIS/low_priority.sh", "logs": ["log/cis_low_priority_log.txt", "log/manual_checks_low_priority.txt"]},
+    ]},
+    {"id": "cissvc", "name": "Service CIS Checks", "scripts": [
+        {"name": "SSH Server", "script": "CIS/ssh_checks.sh", "logs": ["log/cis_service_ssh_log.txt", "log/manual_checks_service_ssh.txt"]},
+        {"name": "Apache", "script": "CIS/apache_checks.sh", "logs": ["log/cis_service_apache_log.txt", "log/manual_checks_service_apache.txt"]},
+        {"name": "Nginx", "script": "CIS/nginx_checks.sh", "logs": ["log/cis_service_nginx_log.txt", "log/manual_checks_service_nginx.txt"]},
+        {"name": "MariaDB", "script": "CIS/mariadb_checks.sh", "logs": ["log/cis_service_mariadb_log.txt", "log/manual_checks_service_mariadb.txt"]},
+        {"name": "MySQL", "script": "CIS/mysql_checks.sh", "logs": ["log/cis_service_mysql_log.txt", "log/manual_checks_service_mysql.txt"]},
+    ]},
 ]
 
 
@@ -74,6 +78,11 @@ def _declared_log_paths() -> list[str]:
         for source in (task, task.get("second", {}), *task.get("scripts", [])):
             for path in source.get("logs", []):
                 if path not in paths:
+                    paths.append(path)
+            # A reviewed list that opens in the input editor is still a report:
+            # create it empty so the editor works before the first run.
+            for _, path in source.get("edit_lists", []):
+                if path.startswith("log/") and path not in paths:
                     paths.append(path)
     return paths
 

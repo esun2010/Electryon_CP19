@@ -38,7 +38,7 @@
   </section>
   {% endif %}
   <section class="panel script-panel" id="script-panel-{{ task.id }}" aria-labelledby="task-{{ task.id }}">
-    <div class="script-title-row"><div class="section-heading"><div><span class="section-number">{{ loop.index }}</span><h2 id="task-{{ task.id }}">{{ task.name }}</h2></div><span class="script-path">{% if task.scripts %}Four independent audits{% else %}{{ task.script }}{% endif %}</span></div><button type="button" class="button secondary script-visibility-toggle" data-script-visibility="{{ task.id }}" aria-expanded="true">Hide scripts</button></div>
+    <div class="script-title-row"><div class="section-heading"><div><span class="section-number">{{ loop.index }}</span><h2 id="task-{{ task.id }}">{{ task.name }}</h2></div><span class="script-path">{% if task.scripts %}{{ task.scripts|length }} independent audits{% else %}{{ task.script }}{% endif %}</span></div><button type="button" class="button secondary script-visibility-toggle" data-script-visibility="{{ task.id }}" aria-expanded="true">Hide scripts</button></div>
     <div class="script-content" data-script-content="{{ task.id }}">
     {% if task.scripts %}{% set scripts = task.script_entries %}{% else %}{% set scripts = [{'name': task.name, 'script': task.script, 'status': task.status, 'files': task.files}] %}{% if task.second %}{% set scripts = scripts + [{'name': task.second.name, 'script': task.second.script, 'status': task.second.status, 'files': task.second_files}] %}{% endif %}{% endif %}
     {% for script_item in scripts %}
@@ -49,7 +49,7 @@
         <div class="run-controls"><span class="status-message" data-status-message>{{ script_status.message or script_status.status }}</span><button class="run-button {{ script_status.status|lower }}" data-run-url="{{ url_for('run_script', script=script_path) }}">Run</button></div>
       </div>
       <div class="file-actions" data-files-container>
-        {% if task.edit_lists and loop.first %}{% for label, file in task.edit_lists %}<a class="button secondary" href="{{ url_for('edit_input', relpath=file) }}">{{ label }}</a>{% endfor %}{% endif %}
+        {% if task.edit_lists and loop.first %}{% for label, file in task.edit_lists %}<a class="button secondary file-button" href="{{ url_for('edit_input', relpath=file) }}">{{ label }}</a>{% endfor %}{% endif %}
         {% for file in script_files.logs %}<a class="button file-button" href="{{ url_for('view_file', path=file) }}">{% if file.startswith('log/webapp-runs/') %}{{ 'log/run-errors' if file.endswith('-errors.log') else 'log/run-log' }}{% elif file.startswith('log/manual_checks') %}Manual checks{% else %}Log: {{ file }}{% endif %}</a>{% endfor %}
         {% if task.id != 'cperm' %}{% for file in script_files.configs %}{% if file.startswith('compare/permissions/safe_') %}<a class="button secondary" href="{{ url_for('edit_input', relpath=file) }}">Edit baseline: {{ file.rsplit('/', 1)[-1] }}</a>{% else %}<a class="button file-button" href="{{ url_for('view_file', path=file) }}">Config: {{ file }}</a>{% endif %}{% endfor %}{% endif %}
       </div>

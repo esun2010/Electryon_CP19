@@ -4,7 +4,8 @@
 #
 # Every check belongs to one service, and every service has its own subsection
 # of the report. The report and log are divided into a high-priority and a
-# medium-priority section:
+# medium-priority section, and each service subsection lists all of its failed
+# checks before the ones that passed:
 #     sudo bash CIS/service_cis_checks.sh
 #     log/cis_service_log.txt
 #
@@ -237,7 +238,7 @@ print_result_line() {
 }
 
 print_priority_section() {
-    local priority=$1 service index
+    local priority=$1 service index status
     local -a services=()
     mapfile -t services < <(priority_services "$priority")
     printf '\n%s\n' "${PRIORITY_LABEL[$priority]}"
@@ -245,10 +246,15 @@ print_priority_section() {
     for service in "${services[@]}"; do
         printf '\n%s\n' "$service"
         underline "$service" '-'
-        for ((index = 0; index < ${#SVC_ITEM[@]}; index++)); do
-            [[ ${SVC_PRIORITY[index]} == "$priority" ]] || continue
-            [[ ${SVC_SERVICE[index]} == "$service" ]] || continue
-            print_result_line "$index"
+        # Every service lists its failures first, then its passing checks, so
+        # the report never mixes the two into one list.
+        for status in fail error skip pass; do
+            for ((index = 0; index < ${#SVC_ITEM[@]}; index++)); do
+                [[ ${SVC_PRIORITY[index]} == "$priority" ]] || continue
+                [[ ${SVC_SERVICE[index]} == "$service" ]] || continue
+                [[ ${SVC_STATUS[index]} == "$status" ]] || continue
+                print_result_line "$index"
+            done
         done
     done
     return 0
