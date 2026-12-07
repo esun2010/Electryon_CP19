@@ -21,6 +21,8 @@ cis_conf_expand() {
             '!includedir '*)
                 argument=${trimmed#!includedir }
                 argument=${argument%%[[:space:]]*}
+                argument=${argument//\"/}
+                argument=${argument//\'/}
                 for include in "$argument"/*.cnf; do
                     [[ -f $include ]] && cis_conf_expand "$include" $((depth + 1))
                 done
@@ -29,6 +31,8 @@ cis_conf_expand() {
             '!include '*)
                 argument=${trimmed#!include }
                 argument=${argument%%[[:space:]]*}
+                argument=${argument//\"/}
+                argument=${argument//\'/}
                 [[ -f $argument ]] && cis_conf_expand "$argument" $((depth + 1))
                 continue
                 ;;
@@ -36,6 +40,9 @@ cis_conf_expand() {
         if [[ $trimmed =~ ^(Include|IncludeOptional|include)[[:space:]]+(.+)$ ]]; then
             argument=${BASH_REMATCH[2]}
             argument=${argument%%[[:space:]]*}
+            # Apache accepts a quoted argument: Include "/etc/apache2/*.conf".
+            argument=${argument//\"/}
+            argument=${argument//\'/}
             [[ -n $argument ]] || continue
             [[ $argument == /* ]] || argument=$(dirname -- "$file")/$argument
             # The expansion is intentional: the directive itself carries globs.
@@ -129,9 +136,13 @@ cis_service_present() {
     fi
     if [[ -n $package ]]; then
         cis_package_installed "$package"
-        if (($? == 0)); then
-            return 0
-        fi
+        case $? in
+            0) return 0 ;;
+            2)
+                printf 'the %s package state could not be determined\n' "$package"
+                return 2
+                ;;
+        esac
     fi
     printf '%s is not installed\n' "$label"
     return 3
@@ -143,8 +154,10 @@ cis_tree_access() {
     local path=$1 maxdepth=${2:-8} output
     [[ -e $path ]] || { printf '%s is missing\n' "$path"; return 3; }
     [[ -d $path ]] || { printf '%s is not a directory\n' "$path"; return 2; }
+    # -perm /0022 matches a file or directory writable by group OR other
+    # users; -perm -0022 would demand both bits at once.
     output=$(cis_run find "$path" -xdev -maxdepth "$maxdepth" \
-        \( -type f -o -type d \) \( ! -user root -o -perm -0022 \) \
+        \( -type f -o -type d \) \( ! -user root -o -perm /0022 \) \
         -printf '%p (%u:%g, mode %m)\n' 2>/dev/null)
     if [[ -n $output ]]; then
         printf '%s\n' "$output"
@@ -453,8 +466,15 @@ cis_db_config_option() {
                 next
             }
             if (section != "mysqld" && section != "server" && section != "mariadb" && section != "mariadbd") next
-            key = tolower($1)
-            sub(/^[^=[:space:]]+[[:space:]]*=?[[:space:]]*/, "", line)
+            # The option may be written "key=value", "key = value" or as a
+            # bare flag, so the key ends at the first '=' or space.
+            key = tolower(line)
+            sub(/[[:space:]]*=.*$/, "", key)
+            sub(/[[:space:]].*$/, "", key)
+            rest = line
+            if (sub(/^[^=[:space:]]+[[:space:]]*=[[:space:]]*/, "", rest)) line = rest
+            else if (sub(/^[^[:space:]]+[[:space:]]+/, "", rest)) line = rest
+            else line = "1"
             gsub(/_/, "-", key)
             if (key == target) value = line
         }

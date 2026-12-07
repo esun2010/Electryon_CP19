@@ -10,6 +10,10 @@ High Priority
   Review database backups: ensure backups are protected from unauthorized access.
 
 Medium Priority
+  Review binary logging: confirm log_bin and binlog_format match the recovery requirements.
+  Review unused database accounts: lock or remove accounts the scenario does not need.
+  Review password expiration and account policies: align default_password_lifetime with the scenario policy.
+  Review database authentication plugins: confirm every plugin in use is approved.
   Review replication configuration: ensure replication connections are authenticated and encrypted.
   Review backup and recovery procedures: ensure backups can be restored.
   Review database audit records: confirm relevant activity is being recorded.

@@ -24,6 +24,12 @@ cis_check_shells_access() {
 }
 
 cis_check_opasswd_access() {
+    # The file only exists once a password history entry is written, so there
+    # is nothing to protect on an image that has never reused a password.
+    [[ -e /etc/security/opasswd ]] || {
+        printf '/etc/security/opasswd is not present\n'
+        return 0
+    }
     cis_file_access /etc/security/opasswd 0177 root
 }
 

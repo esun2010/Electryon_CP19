@@ -217,22 +217,8 @@ cis_svc_ssh_max_startups() {
     return 1
 }
 
-cis_svc_ssh_listen_address() {
-    local config addresses
-    cis_svc_ssh_gate || return $?
-    config=$(cis_ssh_config) || return 2
-    addresses=$(awk 'tolower($1) == "listenaddress" { print $2 }' <<< "$config")
-    if [[ -z $addresses ]]; then
-        printf 'no ListenAddress is set, so sshd listens on every address\n'
-        return 0
-    fi
-    printf 'ListenAddress %s (review this against the intended network)\n' \
-        "$(cis_preview <<< "$addresses")"
-    return 0
-}
-
 cis_svc_ssh_post_quantum() {
-    local supported algorithm kex
+    local supported algorithms algorithm kex
     cis_svc_ssh_gate || return $?
     command -v ssh >/dev/null 2>&1 || {
         printf 'the ssh client is unavailable\n'
@@ -242,18 +228,23 @@ cis_svc_ssh_post_quantum() {
         printf 'the supported key exchange algorithms could not be listed\n'
         return 2
     }
-    algorithm=$(grep -m 1 -E '^sntrup761x25519-sha512' <<< "$supported")
-    if [[ -z $algorithm ]]; then
+    # Either hybrid counts: sntrup761x25519-sha512 (OpenSSH 9.x) and
+    # mlkem768x25519-sha256 (OpenSSH 10.x) are both post-quantum offerings.
+    algorithms=$(grep -E '^(sntrup|mlkem)' <<< "$supported")
+    if [[ -z $algorithms ]]; then
         printf 'the installed OpenSSH does not offer a post-quantum key exchange\n'
         return 0
     fi
     kex=$(cis_ssh_value kexalgorithms) || kex=
-    if [[ ",$kex," == *",$algorithm,"* ]]; then
-        printf 'the post-quantum key exchange %s is offered\n' "$algorithm"
-        return 0
-    fi
+    while IFS= read -r algorithm; do
+        [[ -n $algorithm ]] || continue
+        if [[ ",$kex," == *",$algorithm,"* ]]; then
+            printf 'the post-quantum key exchange %s is offered\n' "$algorithm"
+            return 0
+        fi
+    done <<< "$algorithms"
     printf 'the installed OpenSSH supports %s but KexAlgorithms is %s\n' \
-        "$algorithm" "${kex:-unset}"
+        "$(cis_preview <<< "$algorithms")" "${kex:-unset}"
     return 1
 }
 
@@ -341,8 +332,6 @@ cis_service_register high 'SSH Server' 'MaxSessions configured' \
     cis_svc_ssh_max_sessions
 cis_service_register high 'SSH Server' 'MaxStartups configured' \
     cis_svc_ssh_max_startups
-cis_service_register high 'SSH Server' 'ListenAddress reviewed against the intended network' \
-    cis_svc_ssh_listen_address
 cis_service_register high 'SSH Server' 'Post-quantum key exchange checked when supported' \
     cis_svc_ssh_post_quantum
 

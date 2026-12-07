@@ -100,10 +100,16 @@ cis_check_mta_local_only() {
 }
 
 cis_check_time_sync() {
-    local unit count=0 active=
+    local unit id count=0 active=
+    local -A seen=()
     command -v systemctl >/dev/null 2>&1 || { printf 'systemctl is unavailable\n'; return 2; }
     for unit in chrony chronyd ntp ntpsec systemd-timesyncd; do
         if systemctl is-active --quiet "$unit" 2>/dev/null; then
+            # chronyd is an alias of chrony, so both names describe one daemon.
+            id=$(systemctl show -p Id --value "$unit" 2>/dev/null) || id=$unit
+            [[ -n $id ]] || id=$unit
+            [[ -n ${seen[$id]:-} ]] && continue
+            seen[$id]=1
             count=$((count + 1))
             active=$unit
         fi
@@ -114,7 +120,7 @@ cis_check_time_sync() {
             return 1
             ;;
         1)
-            if systemctl is-enabled --quiet "$active" 2>/dev/null; then
+            if cis_unit_enabled "$active"; then
                 printf '%s is the only time synchronization daemon and is enabled\n' "$active"
                 return 0
             fi
@@ -243,7 +249,9 @@ cis_check_crontab_binary() {
 cis_check_at_binary() {
     local path=/usr/bin/at
     [[ -e $path ]] || { printf '%s is not installed\n' "$path"; return 0; }
-    cis_file_access "$path" 0137 root
+    # Debian-family at is setgid daemon so users can queue their own jobs; only
+    # group or other write access is a problem.
+    cis_file_access "$path" 0022 'root daemon'
 }
 
 cis_register lesser 'autofs not in use' cis_net_autofs

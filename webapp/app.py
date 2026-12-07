@@ -54,6 +54,7 @@ TASKS = [
         {"name": "SUID Files", "script": "compare/compare_suid.sh", "logs": ["compare/permissions/unsafe_suid.txt", "log/suid_log.txt"], "configs": ["compare/permissions/safe_suid.txt"]},
         {"name": "SGID Files and Directories", "script": "compare/compare_sgid.sh", "logs": ["compare/permissions/unsafe_sgid.txt", "log/sgid_log.txt"], "configs": ["compare/permissions/safe_sgid.txt"]},
         {"name": "Non-Root Ownership", "script": "compare/compare_ownership.sh", "logs": ["compare/permissions/unsafe_ownership.txt", "log/ownership_log.txt"], "configs": ["compare/permissions/safe_ownership.txt"]},
+        {"name": "File Capabilities", "script": "compare/compare_capabilities.sh", "logs": ["compare/permissions/unsafe_capabilities.txt", "log/capabilities_log.txt"], "configs": ["compare/permissions/safe_capabilities.txt"]},
     ]},
     {"id": "csvc", "name": "Service Comparison", "script": "compare/compare_services.sh", "logs": ["log/services_log.txt"]},
     {"id": "csysd", "name": "Systemd Comparison", "script": "compare/compare_systemd_units.sh", "logs": ["log/systemd_units_log.txt"]},
@@ -133,6 +134,7 @@ INPUT_FILES = [
     "compare/permissions/safe_suid.txt",
     "compare/permissions/safe_sgid.txt",
     "compare/permissions/safe_ownership.txt",
+    "compare/permissions/safe_capabilities.txt",
 ]
 EDITABLE_INPUT_FILES = INPUT_FILES + [
     "input/authorized_accounts.txt",

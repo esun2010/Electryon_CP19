@@ -68,15 +68,20 @@ cis_nginx_bytes() {
 # High priority.
 
 cis_svc_nginx_server_tokens() {
-    local value
+    local config values enabled
     cis_nginx_gate || return $?
-    value=$(cis_nginx_value server_tokens) || value=
-    if [[ ${value,,} == off ]]; then
-        printf 'server_tokens off\n'
-        return 0
+    config=$(cis_nginx_config) || return 2
+    # nginx -T merges every file; a single per-server "server_tokens off" must
+    # not mask an "on" that still applies to the other servers.
+    values=$(cis_config_values server_tokens <<< "$config")
+    [[ -n $values ]] || { printf 'server_tokens is unset, so version disclosure is on\n'; return 1; }
+    enabled=$(grep -vix 'off' <<< "$values" || true)
+    if [[ -n $enabled ]]; then
+        printf 'server_tokens is %s (expected off everywhere)\n' "$(cis_preview <<< "$enabled")"
+        return 1
     fi
-    printf 'server_tokens is %s (expected off)\n' "${value:-unset, so version disclosure is on}"
-    return 1
+    printf 'server_tokens off\n'
+    return 0
 }
 
 cis_svc_nginx_autoindex() {
@@ -110,16 +115,6 @@ cis_svc_nginx_modules() {
         return 0
     fi
     printf 'no unnecessary Nginx module is loaded\n'
-    return 0
-}
-
-cis_svc_nginx_default_server() {
-    local config count
-    cis_nginx_gate || return $?
-    config=$(cis_nginx_config) || return 2
-    count=$(grep -c -i 'default_server' <<< "$config" || true)
-    printf '%s default_server listen directive(s) are configured; review them against the intended sites\n' \
-        "${count:-0}"
     return 0
 }
 
@@ -417,11 +412,6 @@ cis_svc_nginx_error_log_level() {
     return 1
 }
 
-cis_svc_nginx_log_permissions() {
-    cis_nginx_gate || return $?
-    cis_logs_protected /var/log/nginx '*.log'
-}
-
 # ---------------------------------------------------------------------------
 # High priority.
 
@@ -431,8 +421,6 @@ cis_service_register high 'Nginx' 'autoindex disabled' \
     cis_svc_nginx_autoindex
 cis_service_register high 'Nginx' 'Unnecessary Nginx modules disabled' \
     cis_svc_nginx_modules
-cis_service_register high 'Nginx' 'Default server configuration reviewed' \
-    cis_svc_nginx_default_server
 cis_service_register high 'Nginx' 'Hidden files restricted' \
     cis_svc_nginx_hidden_files
 cis_service_register high 'Nginx' 'Unnecessary HTTP methods restricted' \
@@ -473,5 +461,3 @@ cis_service_register medium 'Nginx' 'Error logging enabled' \
     cis_svc_nginx_error_log
 cis_service_register medium 'Nginx' 'Appropriate error logging level configured' \
     cis_svc_nginx_error_log_level
-cis_service_register medium 'Nginx' 'Log file permissions restricted' \
-    cis_svc_nginx_log_permissions

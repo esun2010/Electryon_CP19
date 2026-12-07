@@ -50,7 +50,8 @@ cis_check_pwhistory_remember() {
     local rules value
     rules=$(cis_pam_rules password pam_pwhistory.so common-password)
     [[ -n $rules ]] || { printf 'pam_pwhistory is not in the password stack\n'; return 1; }
-    value=$(grep -oE '(^|[[:space:]])remember=[0-9]+' <<< "$rules" | tail -n 1 | sed 's/.*remember=//')
+    value=$(grep -oE '(^|[[:space:]])remember[[:space:]]*=[[:space:]]*[0-9]+' <<< "$rules" |
+        tail -n 1 | sed 's/.*remember[[:space:]]*=[[:space:]]*//')
     [[ -n $value ]] || { printf 'pam_pwhistory does not set remember\n'; return 1; }
     if ((10#$value >= 12)); then
         printf 'password history remembers %s passwords\n' "$value"

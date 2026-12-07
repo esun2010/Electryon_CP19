@@ -1,0 +1,11 @@
+# One approved absolute path<TAB>expected file capability set.
+# The inventory comes from: sudo getcap -r / 2>/dev/null
+# A capability the image does not list here is reported as [unexpected]; a path
+# listed here that is absent or carries a different set is [missing].
+# Only the root filesystem is graded, so capabilities inside mounted trees
+# (snap revisions, for example) are not compared. A path that is not installed
+# on this image can be commented out.
+/usr/bin/ping	cap_net_raw=ep
+/usr/bin/mtr-packet	cap_net_raw=ep
+/usr/lib/snapd/snap-confine	cap_chown,cap_dac_override,cap_dac_read_search,cap_fowner,cap_setgid,cap_setuid,cap_sys_chroot,cap_sys_ptrace,cap_sys_admin,cap_sys_resource=p
+/usr/lib/x86_64-linux-gnu/gstreamer1.0/gstreamer-1.0/gst-ptp-helper	cap_net_bind_service,cap_net_admin,cap_sys_nice=ep

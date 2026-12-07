@@ -179,6 +179,14 @@ cis_svc_mariadb_secure_file_priv() {
         printf '%s\n' "$value"
         return 2
     fi
+    # The client prints SQL NULL as the literal NULL, and on MariaDB NULL means
+    # import and export are unrestricted, just like an empty value.
+    case $value in
+        NULL|\\N)
+            printf 'secure_file_priv is NULL, so file import and export are unrestricted\n'
+            return 1
+            ;;
+    esac
     if [[ -n $value ]]; then
         printf 'secure_file_priv is %s\n' "$value"
         return 0
@@ -333,22 +341,6 @@ cis_svc_mariadb_warning_logging() {
     return 1
 }
 
-cis_svc_mariadb_binary_log() {
-    local enabled format
-    cis_svc_mariadb_query_gate || return $?
-    if ! enabled=$(cis_db_scalar "SELECT @@log_bin;"); then
-        printf '%s\n' "$enabled"
-        return 2
-    fi
-    if ! format=$(cis_db_scalar "SELECT @@binlog_format;"); then
-        printf '%s\n' "$format"
-        return 2
-    fi
-    printf 'log_bin=%s binlog_format=%s; review whether binary logging is required\n' \
-        "$enabled" "${format:-unset}"
-    return 0
-}
-
 cis_svc_mariadb_encryption() {
     local available active
     cis_svc_mariadb_query_gate || return $?
@@ -384,45 +376,6 @@ cis_svc_mariadb_tls_versions() {
         return 1
     fi
     printf 'tls_version %s\n' "$value"
-    return 0
-}
-
-cis_svc_mariadb_unused_accounts() {
-    local rows count
-    cis_svc_mariadb_query_gate || return $?
-    if ! rows=$(cis_db_rows "SELECT CONCAT(User, '@', Host) FROM mysql.user WHERE User NOT IN ($(cis_svc_mariadb_system_accounts)) ORDER BY 1;"); then
-        printf '%s\n' "$rows"
-        return 2
-    fi
-    if [[ -z $rows ]]; then
-        printf 'no application accounts remain to review\n'
-        return 0
-    fi
-    count=$(grep -c . <<< "$rows")
-    printf '%s account(s) need a review for use and lock state: %s\n' \
-        "$count" "$(cis_preview <<< "$rows")"
-    return 0
-}
-
-cis_svc_mariadb_password_policy() {
-    local value
-    cis_svc_mariadb_query_gate || return $?
-    if ! value=$(cis_db_variable default_password_lifetime); then
-        printf 'the server does not expose a default password lifetime\n'
-        return 3
-    fi
-    printf 'default_password_lifetime=%s; review it against the account policy\n' "$value"
-    return 0
-}
-
-cis_svc_mariadb_auth_plugins() {
-    local rows
-    cis_svc_mariadb_query_gate || return $?
-    if ! rows=$(cis_db_rows "SELECT CONCAT(plugin, ': ', COUNT(*)) FROM mysql.user GROUP BY plugin ORDER BY plugin;"); then
-        printf '%s\n' "$rows"
-        return 2
-    fi
-    printf 'authentication plugins in use: %s\n' "$(cis_preview <<< "$rows")"
     return 0
 }
 
@@ -483,15 +436,7 @@ cis_service_register medium 'MariaDB' 'Audit logging enabled where supported' \
     cis_svc_mariadb_audit_logging
 cis_service_register medium 'MariaDB' 'Warning logging configured' \
     cis_svc_mariadb_warning_logging
-cis_service_register medium 'MariaDB' 'Binary log configuration reviewed' \
-    cis_svc_mariadb_binary_log
 cis_service_register medium 'MariaDB' 'Data-at-rest encryption enabled where supported and required' \
     cis_svc_mariadb_encryption
 cis_service_register medium 'MariaDB' 'TLS versions restricted' \
     cis_svc_mariadb_tls_versions
-cis_service_register medium 'MariaDB' 'Unused accounts locked or removed' \
-    cis_svc_mariadb_unused_accounts
-cis_service_register medium 'MariaDB' 'Password expiration and account policies reviewed' \
-    cis_svc_mariadb_password_policy
-cis_service_register medium 'MariaDB' 'Database authentication plugins reviewed' \
-    cis_svc_mariadb_auth_plugins

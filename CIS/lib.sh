@@ -29,6 +29,8 @@ cis_conf_value() {
                 next
             }
             sub(/[[:space:]]+#.*$/, "", line)
+            # apt.conf also comments with //, which must not become the value.
+            sub(/[[:space:]]+\/\/.*$/, "", line)
             sub(/[[:space:]]+$/, "", line)
             sub(/;$/, "", line)
             sub(/[[:space:]]+$/, "", line)
@@ -138,6 +140,19 @@ cis_pam_rules() {
     done | awk -v t="$type" -v m="$module" '$1 == t && index($0, m) { print }'
 }
 
+# 0 when a unit can be started at boot: "systemctl is-enabled" reports "alias"
+# (exit 0) for a unit name that is only an alternative name of a disabled
+# unit, so the state text is what counts, not the exit status.
+cis_unit_enabled() {
+    local unit=$1 state
+    command -v systemctl >/dev/null 2>&1 || return 1
+    state=$(systemctl is-enabled "$unit" 2>/dev/null) || state=
+    case $state in
+        enabled|enabled-runtime|static|indirect|generated) return 0 ;;
+    esac
+    return 1
+}
+
 # Print "<unit> is active|enabled" when any candidate unit is in use.
 cis_service_in_use() {
     local unit
@@ -147,7 +162,7 @@ cis_service_in_use() {
             printf '%s is active\n' "$unit"
             return 0
         fi
-        if systemctl is-enabled --quiet "$unit" 2>/dev/null; then
+        if cis_unit_enabled "$unit"; then
             printf '%s is enabled\n' "$unit"
             return 0
         fi
@@ -401,13 +416,23 @@ cis_kernel_arguments() {
     ((found))
 }
 
-# Active audit rules from the rules.d drop-ins and the merged rules file.
+# Active audit rules. augenrules generates /etc/audit/audit.rules from the
+# rules.d drop-ins, so the drop-ins are authoritative whenever any of them has
+# content; the generated file is only read when they are all empty (a stale
+# generated file must not decide what is configured).
 cis_audit_rules() {
-    local file
-    for file in /etc/audit/rules.d/*.rules /etc/audit/audit.rules; do
+    local file rules found=0
+    for file in /etc/audit/rules.d/*.rules; do
         [[ -f $file && -r $file ]] || continue
-        awk '{ line = $0; sub(/#.*/, "", line); if (line ~ /[^[:space:]]/) print line }' "$file"
+        rules=$(awk '{ line = $0; sub(/#.*/, "", line); if (line ~ /[^[:space:]]/) print line }' "$file")
+        [[ -n $rules ]] || continue
+        printf '%s\n' "$rules"
+        found=1
     done
+    ((found)) && return 0
+    file=/etc/audit/audit.rules
+    [[ -f $file && -r $file ]] || return 0
+    awk '{ line = $0; sub(/#.*/, "", line); if (line ~ /[^[:space:]]/) print line }' "$file"
 }
 
 # Last umask value configured in the given files.
@@ -451,7 +476,7 @@ cis_unit_active_enabled() {
         printf '%s is not active\n' "$unit"
         return 1
     }
-    systemctl is-enabled --quiet "$unit" 2>/dev/null || {
+    cis_unit_enabled "$unit" || {
         printf '%s is not enabled\n' "$unit"
         return 1
     }
@@ -572,11 +597,20 @@ cis_audit_require() {
 
 # Report audit rule files that lack a watch on one of the given paths.
 # A trailing slash is allowed so "-w /etc/pam.d/ -p wa" satisfies /etc/pam.d.
+# A path the system does not have (for example /etc/pam.conf or /etc/network
+# on a netplan-only install) cannot be watched, so it is skipped as long as
+# another path of the group exists to carry the requirement.
 cis_audit_watch() {
-    local rules path missing=()
+    local rules path missing=() wanted=0
     rules=$(cis_audit_rules)
     [[ -n $rules ]] || { printf 'no audit rules are configured\n'; return 1; }
     for path in "$@"; do
+        [[ -e $path ]] && wanted=$((wanted + 1))
+    done
+    for path in "$@"; do
+        if [[ ! -e $path ]] && ((wanted > 0)); then
+            continue
+        fi
         grep -Eq -- "$path/?([^[:alnum:]_.-]|$)" <<< "$rules" || missing+=("$path")
     done
     if ((${#missing[@]})); then
@@ -630,6 +664,26 @@ cis_audit_exec_paths() {
             }
         }
     ' | sed 's|/*$||' | sort -u
+}
+
+# Require a rule that watches a path for writes or attribute changes. auditctl
+# accepts the path and the permission arguments in either order, so they are
+# matched independently on the same rule line.
+cis_audit_require_path_perm() {
+    local description=$1 pattern=$2 rules
+    rules=$(cis_audit_rules)
+    [[ -n $rules ]] || { printf 'no audit rules are configured\n'; return 1; }
+    if awk -v p="$pattern" '
+        $0 !~ p { next }
+        /perm[[:space:]]*=[[:space:]]*[^[:space:],]*w/ { found = 1 }
+        /-p[[:space:]]+[^[:space:]]*w/ { found = 1 }
+        END { exit !found }
+    ' <<< "$rules"; then
+        printf '%s is collected\n' "$description"
+        return 0
+    fi
+    printf 'no audit rule collects %s\n' "$description"
+    return 1
 }
 
 # Require an audit rule that watches a binary for execution (perm=x).

@@ -60,10 +60,18 @@ cis_svc_mysql_password_validation() {
         printf 'the validate_password component is active\n'
         return 0
     fi
-    if variable=$(cis_db_variable validate_password.policy); then
-        printf 'validate_password.policy=%s\n' "$variable"
-        return 0
-    fi
+    variable=$(cis_db_variable validate_password.policy)
+    case $? in
+        0)
+            printf 'validate_password.policy=%s\n' "$variable"
+            return 0
+            ;;
+        2)
+            # The variable could not be read; that is not a verdict.
+            printf '%s\n' "$variable"
+            return 2
+            ;;
+    esac
     printf 'the validate_password component is not installed\n'
     return 1
 }
@@ -272,17 +280,6 @@ cis_svc_mysql_error_log() {
     return 1
 }
 
-cis_svc_mysql_general_log() {
-    local value
-    cis_svc_mysql_query_gate || return $?
-    if ! value=$(cis_db_scalar "SELECT @@general_log;"); then
-        printf '%s\n' "$value"
-        return 2
-    fi
-    printf 'general_log=%s; review whether full query logging is required\n' "$value"
-    return 0
-}
-
 cis_svc_mysql_audit_logging() {
     local available active
     cis_svc_mysql_query_gate || return $?
@@ -306,27 +303,6 @@ cis_svc_mysql_audit_logging() {
     return 0
 }
 
-cis_svc_mysql_binary_log() {
-    local enabled format
-    cis_svc_mysql_query_gate || return $?
-    if ! enabled=$(cis_db_scalar "SELECT @@log_bin;"); then
-        printf '%s\n' "$enabled"
-        return 2
-    fi
-    if ! format=$(cis_db_scalar "SELECT @@binlog_format;"); then
-        printf '%s\n' "$format"
-        return 2
-    fi
-    printf 'log_bin=%s binlog_format=%s; review whether binary logging is required\n' \
-        "$enabled" "${format:-unset}"
-    return 0
-}
-
-cis_svc_mysql_log_permissions() {
-    cis_svc_mysql_gate || return $?
-    cis_logs_protected /var/log/mysql '*.log'
-}
-
 cis_svc_mysql_sql_mode() {
     local value
     cis_svc_mysql_query_gate || return $?
@@ -339,21 +315,6 @@ cis_svc_mysql_sql_mode() {
         return 0
     fi
     printf 'sql_mode is %s (a strict mode is expected)\n' "${value:-empty}"
-    return 1
-}
-
-cis_svc_mysql_connection_limits() {
-    local value
-    cis_svc_mysql_query_gate || return $?
-    if ! value=$(cis_db_scalar "SELECT @@max_connections;"); then
-        printf '%s\n' "$value"
-        return 2
-    fi
-    if [[ $value =~ ^[0-9]+$ ]] && ((10#$value > 0)); then
-        printf 'max_connections=%s; review it against the server capacity\n' "$value"
-        return 0
-    fi
-    printf 'max_connections is %s\n' "${value:-unset}"
     return 1
 }
 
@@ -434,20 +395,10 @@ cis_service_register high 'MySQL' 'Log files protected' \
 
 cis_service_register medium 'MySQL' 'Error logging enabled' \
     cis_svc_mysql_error_log
-cis_service_register medium 'MySQL' 'General query logging evaluated' \
-    cis_svc_mysql_general_log
 cis_service_register medium 'MySQL' 'Audit logging enabled where supported' \
     cis_svc_mysql_audit_logging
-cis_service_register medium 'MySQL' 'Binary logging configured appropriately' \
-    cis_svc_mysql_binary_log
-cis_service_register medium 'MySQL' 'Log file permissions restricted' \
-    cis_svc_mysql_log_permissions
 cis_service_register medium 'MySQL' 'Strict SQL mode configured' \
     cis_svc_mysql_sql_mode
-cis_service_register medium 'MySQL' 'Secure transport required where applicable' \
-    cis_svc_mysql_tls
-cis_service_register medium 'MySQL' 'Connection limits configured' \
-    cis_svc_mysql_connection_limits
 cis_service_register medium 'MySQL' 'Connection timeout configured' \
     cis_svc_mysql_connection_timeout
 cis_service_register medium 'MySQL' 'Unnecessary plugins disabled' \

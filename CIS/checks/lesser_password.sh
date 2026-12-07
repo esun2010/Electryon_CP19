@@ -25,7 +25,7 @@ cis_check_pam_unix_no_remember() {
     }
     rules=$(cis_pam_rules password pam_unix.so common-password)
     [[ -n $rules ]] || { printf 'pam_unix is not in the password stack\n'; return 1; }
-    if grep -Eq '(^|[[:space:]])remember=[0-9]+' <<< "$rules"; then
+    if grep -Eq '(^|[[:space:]])remember[[:space:]]*=[[:space:]]*[0-9]+' <<< "$rules"; then
         printf 'pam_unix carries password history (remember=); pam_pwhistory should own it\n'
         return 1
     fi
@@ -60,8 +60,11 @@ cis_check_password_change_dates() {
 
 cis_check_root_umask() {
     local value
-    value=$(cis_umask_value /root/.bashrc /root/.profile /root/.bash_profile \
-        /etc/profile /etc/bash.bashrc /etc/profile.d/*.sh) || {
+    # A root login shell reads /etc/profile (which sources profile.d), the
+    # system bashrc and only then the root dot files, so the last umask in that
+    # order is the one that takes effect.
+    value=$(cis_umask_value /etc/profile /etc/bash.bashrc /etc/profile.d/*.sh \
+        /root/.bash_profile /root/.profile /root/.bashrc) || {
         printf 'no umask is configured for root\n'
         return 1
     }

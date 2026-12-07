@@ -3,6 +3,7 @@ Manual checks: SSH Server
 
 High Priority
   Review SSH access policy: confirm authorized users and groups match the scenario.
+  Review ListenAddress: confirm sshd listens only on the interfaces the scenario requires.
   Review whether password authentication should be disabled, if the README permits it and key authentication is available.
   Review authorized_keys contents: confirm every public key is authorized; unknown or planted keys cannot reliably be identified without an approved baseline.
   Review unexpected private keys: automated checks can identify their presence and permissions, but cannot determine whether every key is legitimate.

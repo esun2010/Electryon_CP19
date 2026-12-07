@@ -137,6 +137,20 @@ cis_check_coredump_process_size() {
     return 1
 }
 
+# /var/tmp is hardened only when it is its own partition. A path that lives on
+# an enclosing partition inherits that partition's options, so grading them
+# here would report the root filesystem under the name /var/tmp.
+cis_check_var_tmp_option() {
+    local option=$1 target
+    command -v findmnt >/dev/null 2>&1 || { printf 'findmnt is unavailable\n'; return 2; }
+    target=$(cis_mount_target /var/tmp) || target=/var/tmp
+    if [[ ${target%/} != /var/tmp ]]; then
+        printf '/var/tmp is not a separate partition\n'
+        return 0
+    fi
+    cis_check_mount_option /var/tmp "$option"
+}
+
 cis_check_dev_shm_type() {
     local target type
     command -v findmnt >/dev/null 2>&1 || { printf 'findmnt is unavailable\n'; return 2; }
@@ -170,6 +184,6 @@ cis_register lesser '/dev/shm is tmpfs or a separate partition' cis_check_dev_sh
 cis_register lesser 'nodev on /dev/shm' cis_check_mount_option /dev/shm nodev
 cis_register lesser 'nosuid on /dev/shm' cis_check_mount_option /dev/shm nosuid
 cis_register lesser 'noexec on /dev/shm' cis_check_mount_option /dev/shm noexec
-cis_register lesser 'nodev on /var/tmp' cis_check_mount_option /var/tmp nodev
-cis_register lesser 'nosuid on /var/tmp' cis_check_mount_option /var/tmp nosuid
-cis_register lesser 'noexec on /var/tmp' cis_check_mount_option /var/tmp noexec
+cis_register lesser 'nodev on /var/tmp' cis_check_var_tmp_option nodev
+cis_register lesser 'nosuid on /var/tmp' cis_check_var_tmp_option nosuid
+cis_register lesser 'noexec on /var/tmp' cis_check_var_tmp_option noexec

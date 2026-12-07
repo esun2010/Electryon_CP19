@@ -44,51 +44,6 @@ cis_svc_ssh_host_key_permissions() {
     return 0
 }
 
-cis_svc_ssh_host_key_types() {
-    local key line bits type problems=() inspected=0
-    cis_svc_ssh_key_gate || return $?
-    command -v ssh-keygen >/dev/null 2>&1 || {
-        printf 'ssh-keygen is unavailable\n'
-        return 2
-    }
-    local -a keys=()
-    mapfile -t keys < <(cis_svc_ssh_host_keys)
-    for key in "${keys[@]}"; do
-        if ! line=$(cis_run ssh-keygen -l -f "$key" 2>/dev/null); then
-            problems+=("$key could not be inspected")
-            continue
-        fi
-        bits=${line%% *}
-        type=$(sed -n 's/.*(\(.*\))$/\1/p' <<< "$line")
-        [[ -n $bits && -n $type ]] || {
-            problems+=("$key has no readable type or size")
-            continue
-        }
-        inspected=$((inspected + 1))
-        case $type in
-            ED25519) ;;
-            RSA)
-                if ((10#$bits < 3072)); then
-                    problems+=("$key is RSA with $bits bits (needs 3072 or more)")
-                fi
-                ;;
-            *)
-                problems+=("$key is $type (only Ed25519 or RSA 3072+ are accepted)")
-                ;;
-        esac
-    done
-    ((inspected > 0)) || {
-        printf 'no SSH host keys could be inspected\n'
-        return 3
-    }
-    if ((${#problems[@]})); then
-        printf '%s\n' "${problems[@]}"
-        return 1
-    fi
-    printf '%s host key(s) use Ed25519 or RSA 3072 bits or larger\n' "$inspected"
-    return 0
-}
-
 cis_svc_ssh_authorized_keys() {
     local file dir mode owner group expected problems=() account home inspected=0
     local -a files=()
@@ -150,8 +105,6 @@ cis_svc_ssh_unexpected_keys() {
 
 cis_service_register high 'SSH Key Security' 'Host private keys have appropriate ownership and permissions' \
     cis_svc_ssh_host_key_permissions
-cis_service_register high 'SSH Key Security' 'Host key types and sizes are Ed25519 or RSA 3072 bits or greater' \
-    cis_svc_ssh_host_key_types
 cis_service_register high 'SSH Key Security' 'authorized_keys files have appropriate ownership and permissions' \
     cis_svc_ssh_authorized_keys
 cis_service_register high 'SSH Key Security' 'Unexpected SSH key files with insecure permissions flagged' \

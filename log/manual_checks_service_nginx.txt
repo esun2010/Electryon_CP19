@@ -4,6 +4,7 @@ Manual checks: Nginx
 High Priority
   Review enabled Nginx modules: remove unnecessary functionality.
   Review server blocks: ensure only intended websites are accessible.
+  Review the default server configuration: confirm every default_server listener serves an intended site.
   Review proxy configurations: prevent unintended access to internal services.
   Review SSL/TLS configuration: use modern protocols and approved ciphers.
   Review access control rules: ensure administrative endpoints are restricted.

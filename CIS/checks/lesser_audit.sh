@@ -123,8 +123,7 @@ cis_check_audit_space_left() {
 }
 
 cis_check_audit_sudoers() {
-    cis_audit_require 'changes to /etc/sudoers' \
-        '/etc/sudoers(/\.d)?.*(perm=wa|-p[[:space:]]+wa)'
+    cis_audit_require_path_perm 'changes to /etc/sudoers' '/etc/sudoers([.]d)?([/[:space:]]|$)'
 }
 
 cis_check_audit_user_actions() {
@@ -133,8 +132,7 @@ cis_check_audit_user_actions() {
 }
 
 cis_check_audit_sudo_log() {
-    cis_audit_require 'events that modify the sudo log file' \
-        'sudo\.log.*(perm=wa|-p[[:space:]]+wa)'
+    cis_audit_require_path_perm 'events that modify the sudo log file' 'sudo[.]log([^[:alnum:]_]|$)'
 }
 
 # CIS requires one execution rule per SUID/SGID program; a generic execve
@@ -259,8 +257,10 @@ cis_check_journald() {
 cis_check_logfile_access() {
     local output count
     [[ -d /var/log ]] || { printf '/var/log is missing\n'; return 1; }
+    # -perm /MODE matches any of the bits; -perm -MODE would need all of them
+    # at once and would miss, for example, a group-writable 0664 log file.
     output=$(cis_run find /var/log -xdev -mindepth 1 -type f \
-        \( -perm -0030 -o -perm -0007 \) -print 2>/dev/null)
+        \( -perm /0030 -o -perm /0007 \) -print 2>/dev/null)
     if [[ -z $output ]]; then
         printf 'log files are neither group-writable/executable nor open to others\n'
         return 0

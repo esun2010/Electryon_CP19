@@ -10,6 +10,9 @@ High Priority
   Review sensitive database configuration options.
 
 Medium Priority
+  Review general query logging: enable full query logging only when the scenario needs it.
+  Review binary logging: confirm log_bin and binlog_format match the recovery requirements.
+  Review connection limits: confirm max_connections is sized for the expected client load.
   Review replication security.
   Review database encryption at rest.
   Review stored procedures and triggers.

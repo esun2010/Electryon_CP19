@@ -93,18 +93,60 @@ cis_svc_apache_directory_listing() {
     local config offenders
     cis_apache_gate || return $?
     config=$(cis_apache_config) || return 2
+    # Apache applies Options in order: a bare token list replaces the current
+    # value and +Token/-Token add or remove one, so the check grades the last
+    # value of every directory block ("Options +Indexes" enables listings just
+    # as "Options Indexes" does).
     offenders=$(awk '
+        function apply(list,    n, i, parts, token, base, bare) {
+            n = split(list, parts, /[[:space:]]+/)
+            bare = 0
+            for (i = 1; i <= n; i++) {
+                token = tolower(parts[i])
+                if (token != "" && token !~ /^[+-]/) bare = 1
+            }
+            if (bare) enabled[depth] = 0
+            for (i = 1; i <= n; i++) {
+                token = tolower(parts[i])
+                base = token
+                sub(/^[+-]/, "", base)
+                if (base == "all" || base == "indexes") {
+                    enabled[depth] = (substr(token, 1, 1) == "-") ? 0 : 1
+                }
+            }
+        }
         {
             line = $0
             sub(/#.*/, "", line)
             sub(/^[[:space:]]+/, "", line)
-            if (tolower($1) != "options") next
-            sub(/^[^[:space:]]+[[:space:]]*/, "", line)
-            n = split(line, parts, /[[:space:]]+/)
-            for (i = 1; i <= n; i++) {
-                token = tolower(parts[i])
-                if (token == "indexes" || token == "all") { print $0; break }
+            sub(/[[:space:]]+$/, "", line)
+            if (line == "") next
+            if (line ~ /^<\//) {
+                if (enabled[depth]) {
+                    print (context[depth] == "" ? "" : context[depth] " ") last[depth]
+                    found = 1
+                }
+                delete enabled[depth]; delete last[depth]; delete context[depth]
+                if (depth > 0) depth--
+                next
             }
+            if (line ~ /^</) {
+                depth++
+                context[depth] = line
+                next
+            }
+            if (tolower($1) == "options") {
+                sub(/^[^[:space:]]+[[:space:]]*/, "", line)
+                apply(line)
+                last[depth] = "Options " line
+            }
+        }
+        END {
+            if (enabled[depth]) {
+                print (context[depth] == "" ? "" : context[depth] " ") last[depth]
+                found = 1
+            }
+            exit(found ? 0 : 1)
         }
     ' <<< "$config")
     if [[ -n $offenders ]]; then
@@ -272,7 +314,7 @@ cis_svc_apache_config_dir() {
     local root
     cis_apache_gate || return $?
     root=$(cis_apache_root) || { printf 'no Apache configuration directory is present\n'; return 2; }
-    cis_dir_access_modes "$root" '700 740 750' root
+    cis_dir_access_modes "$root" '700 740 750 755' root
 }
 
 # ---------------------------------------------------------------------------
@@ -324,11 +366,6 @@ cis_svc_apache_log_level() {
     esac
     printf 'LogLevel is %s (expected warn or more severe)\n' "$value"
     return 1
-}
-
-cis_svc_apache_log_permissions() {
-    cis_apache_gate || return $?
-    cis_logs_protected /var/log/apache2 '*.log'
 }
 
 cis_svc_apache_timeout() {
@@ -434,8 +471,6 @@ cis_service_register medium 'Apache HTTP Server' 'Error logging enabled' \
     cis_svc_apache_error_log
 cis_service_register medium 'Apache HTTP Server' 'Appropriate logging level configured' \
     cis_svc_apache_log_level
-cis_service_register medium 'Apache HTTP Server' 'Log file permissions restricted' \
-    cis_svc_apache_log_permissions
 cis_service_register medium 'Apache HTTP Server' 'Request timeout configured' \
     cis_svc_apache_timeout
 cis_service_register medium 'Apache HTTP Server' 'KeepAlive timeout configured' \

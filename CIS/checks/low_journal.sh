@@ -18,12 +18,12 @@ cis_check_journald_forward() {
     local value
     value=$(cis_journald_value ForwardToSyslog) || value=
     case ${value,,} in
-        no|false)
+        yes|true)
             printf 'ForwardToSyslog=%s\n' "$value"
             return 0
             ;;
     esac
-    printf 'ForwardToSyslog=%s (expected no)\n' "${value:-unset}"
+    printf 'ForwardToSyslog=%s (expected yes)\n' "${value:-unset}"
     return 1
 }
 

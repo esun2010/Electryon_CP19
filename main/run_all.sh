@@ -13,7 +13,7 @@ source "$SCRIPT_DIR/service_helpers/distribution.sh"
 load_distribution || exit 1
 source "$SCRIPT_DIR/service_helpers/task_paths.sh"
 # CyberPatriot scoring tasks.
-ORDER=(usr mp3 ker sys pol log per bsvc cpkg ww suid sgid own csvc csysd)
+ORDER=(usr mp3 ker sys pol log per bsvc cpkg ww suid sgid own cap csvc csysd)
 declare -A SCRIPT_MAP=(
     [sys]=config/system_hardening.sh
     [ker]=config/kernel.sh
@@ -28,6 +28,7 @@ declare -A SCRIPT_MAP=(
     [suid]=compare/compare_suid.sh
     [sgid]=compare/compare_sgid.sh
     [own]=compare/compare_ownership.sh
+    [cap]=compare/compare_capabilities.sh
     [csvc]=compare/compare_services.sh
     [csysd]=compare/compare_systemd_units.sh
 )
@@ -45,6 +46,7 @@ declare -A DESCRIPTION=(
     [suid]='SUID Files'
     [sgid]='SGID Files and Directories'
     [own]='Non-Root Ownership'
+    [cap]='File Capabilities'
     [csvc]='Service Comparison'
     [csysd]='Systemd Comparison'
 )

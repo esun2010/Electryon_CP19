@@ -5,7 +5,9 @@ from __future__ import annotations
 import os
 import pwd
 import re
+import shutil
 import stat
+import subprocess
 import sys
 from pathlib import Path
 
@@ -17,8 +19,11 @@ CATEGORIES = {
     "suid": ("safe_suid.txt", "unsafe_suid.txt", "suid_log.txt"),
     "sgid": ("safe_sgid.txt", "unsafe_sgid.txt", "sgid_log.txt"),
     "ownership": ("safe_ownership.txt", "unsafe_ownership.txt", "ownership_log.txt"),
+    "capabilities": ("safe_capabilities.txt", "unsafe_capabilities.txt", "capabilities_log.txt"),
 }
 EXCLUDED = {"/proc", "/sys", "/dev", "/run", "/var/run", "/var/lock"}
+# getcap prints a capability set as cap_net_raw=ep or cap_a,cap_b=p.
+CAPABILITY_RE = re.compile(r"cap_[a-z0-9_]+(?:=[a-z]+)?(?:,cap_[a-z0-9_]+(?:=[a-z]+)?)*")
 
 
 def normalized(path: str) -> str:
@@ -60,6 +65,13 @@ def load_baseline(path: Path, category: str, errors: list[str]) -> dict[str, str
                 continue
             uid, gid = (int(part) for part in value.split(":"))
             value = f"{uid}:{gid}"
+        elif category == "capabilities":
+            value = re.sub(r"\s+", "", value)
+            if not CAPABILITY_RE.fullmatch(value):
+                errors.append(
+                    f"invalid capability metadata {path}:{number}; expected cap_name[,cap_name]=flags"
+                )
+                continue
         else:
             if not re.fullmatch(r"[0-7]{3,4}", value):
                 errors.append(f"invalid mode metadata {path}:{number}; expected octal mode")
@@ -181,6 +193,54 @@ def scan(category: str) -> tuple[dict[str, str], list[str]]:
     return found, errors
 
 
+def scan_capabilities() -> tuple[dict[str, str], list[str]]:
+    """Inventory file capabilities the way `getcap -r /` reports them."""
+    found: dict[str, str] = {}
+    errors: list[str] = []
+    if shutil.which("getcap") is None:
+        return found, [
+            "getcap is not installed; install libcap2-bin to inventory file capabilities"
+        ]
+    try:
+        completed = subprocess.run(
+            ["getcap", "-r", "/"], capture_output=True, text=True, check=False
+        )
+    except OSError as exc:
+        return found, [f"cannot run getcap: {exc}"]
+    if completed.returncode != 0 and not completed.stdout.strip():
+        return found, [f"getcap failed with exit status {completed.returncode}"]
+    if os.geteuid() != 0:
+        errors.append(
+            "capabilities were read without root, so directories that require root were skipped"
+        )
+    try:
+        root_info = os.stat("/")
+    except OSError as exc:
+        return found, [f"cannot stat scan root /: {exc}"]
+
+    excluded = excluded_paths("capabilities")
+    for raw in completed.stdout.splitlines():
+        fields = raw.split(None, 1)
+        if len(fields) != 2 or not fields[0].startswith("/"):
+            continue
+        path = normalized(fields[0])
+        value = re.sub(r"\s+", "", fields[1])
+        if not value or path_is_excluded(path, excluded):
+            continue
+        try:
+            info = os.lstat(path)
+        except OSError as exc:
+            errors.append(f"cannot inspect {path}: {exc}")
+            continue
+        # Same rule as the filesystem categories: only the root device is
+        # graded, so capabilities inside mounted trees (snap revisions, for
+        # example) are left to their own baseline.
+        if info.st_dev != root_info.st_dev or os.path.ismount(path):
+            continue
+        found[path] = value
+    return found, errors
+
+
 def run(category: str) -> int:
     baseline_name, inventory_name, log_name = CATEGORIES[category]
     baseline_path = BASE / baseline_name
@@ -190,12 +250,18 @@ def run(category: str) -> int:
     expected = load_baseline(baseline_path, category, errors)
     ignored = excluded_paths(category)
     expected = {path: value for path, value in expected.items() if not path_is_excluded(path, ignored)}
-    found, scan_errors = scan(category)
+    if category == "capabilities":
+        found, scan_errors = scan_capabilities()
+    else:
+        found, scan_errors = scan(category)
     errors.extend(scan_errors)
     BASE.mkdir(parents=True, exist_ok=True)
     log_path.parent.mkdir(parents=True, exist_ok=True)
 
-    inventory_lines = [f"# path\tmetadata ({'mode' if category != 'ownership' else 'uid:gid'})"]
+    metadata_label = {"ownership": "uid:gid", "capabilities": "capability set"}.get(
+        category, "mode"
+    )
+    inventory_lines = [f"# path\tmetadata ({metadata_label})"]
     inventory_lines.extend(f"{path}\t{value}" for path, value in sorted(found.items()))
     inventory_path.write_text("\n".join(inventory_lines) + "\n", encoding="utf-8")
 
@@ -221,6 +287,9 @@ def run(category: str) -> int:
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in CATEGORIES:
-        print("Usage: compare_permissions.py {world_writable|suid|sgid|ownership}", file=sys.stderr)
+        print(
+            "Usage: compare_permissions.py {" + "|".join(CATEGORIES) + "}",
+            file=sys.stderr,
+        )
         raise SystemExit(2)
     raise SystemExit(run(sys.argv[1]))

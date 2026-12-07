@@ -109,7 +109,7 @@ cis_check_audit_network_environment() {
     [[ -n $rules ]] || { printf 'no audit rules are configured\n'; return 1; }
     if ! grep -Eq -- '/etc/network/?([^[:alnum:]_.-]|$)' <<< "$rules"; then
         failure='no audit watch on /etc/network'
-    elif ! grep -Eq '/(s?bin/)?(hostname|domainname)([^[:alnum:]_]|$)' <<< "$rules" &&
+    elif ! grep -Eq '(^|[[:space:]])/(usr/)?s?bin/(hostname|domainname)([[:space:]]|$)' <<< "$rules" &&
         ! grep -Eq '(sethostname|setdomainname)' <<< "$rules"; then
         failure='no rule for the sethostname and setdomainname calls'
     fi
@@ -131,8 +131,10 @@ cis_check_audit_permission_changes() {
 }
 
 cis_check_audit_mounts() {
+    # Only a -S (syscall) rule collects the mount call: a path watch such as
+    # -w /usr/bin/mount -p x or a -k mount key does not.
     cis_audit_require 'successful file system mounts' \
-        '(^|[^[:alnum:]_])mount([^[:alnum:]_]|$)'
+        '-S[[:space:]]+[-A-Za-z0-9_,]*mount([[:space:],]|$)'
 }
 
 cis_check_audit_sessions() {
@@ -281,8 +283,13 @@ cis_check_aide_audit_tools() {
     done
     ((${#configs[@]})) || { printf 'no AIDE configuration file is present\n'; return 1; }
     for tool in auditctl auditd ausearch aureport autrace augenrules; do
-        grep -Eq "(^|[^[:alnum:]_])${tool}([^[:alnum:]_]|$)" "${configs[@]}" 2>/dev/null ||
-            missing+=("$tool")
+        # A commented-out AIDE rule protects nothing, so comments are dropped
+        # before the rule text is inspected.
+        awk -v t="$tool" '
+            { line = $0; sub(/#.*/, "", line) }
+            line ~ ("(^|[^[:alnum:]_])" t "([^[:alnum:]_]|$)") { found = 1 }
+            END { exit !found }
+        ' "${configs[@]}" 2>/dev/null || missing+=("$tool")
     done
     if ((${#missing[@]})); then
         printf 'the AIDE rules do not cover %s\n' "${missing[*]}"

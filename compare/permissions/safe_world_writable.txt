@@ -10,8 +10,6 @@
 /tmp/.XIM-unix	1777
 /tmp/.font-unix	1777
 /tmp/VMwareDnD	1777
-/tmp/mintUpdate	0777
-/tmp/mintUpdate/lycoztdc	0666
 /tmp/systemd-private-e6c04ca5878546e6afb96c92ecf9846a-ModemManager.service-Uq6HQx/tmp	1777
 /tmp/systemd-private-e6c04ca5878546e6afb96c92ecf9846a-dovecot.service-5gkww1/tmp	1777
 /tmp/systemd-private-e6c04ca5878546e6afb96c92ecf9846a-switcheroo-control.service-50c9Ls/tmp	1777

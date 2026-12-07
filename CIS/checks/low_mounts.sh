@@ -12,7 +12,10 @@ cis_check_mount_option_separate() {
         return 0
     fi
     target=$(cis_mount_target "$path") || target=$path
-    if [[ $target == / ]]; then
+    # The path must be its own mount point. A path that only lives on an
+    # enclosing partition (including /) inherits that partition's options and
+    # has nothing of its own to configure.
+    if [[ ${target%/} != "${path%/}" ]]; then
         printf '%s is not a separate partition\n' "$path"
         return 0
     fi
