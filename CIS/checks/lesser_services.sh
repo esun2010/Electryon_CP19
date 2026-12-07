@@ -47,24 +47,25 @@ cis_check_crontab() {
     cis_file_access /etc/crontab 0137 root
 }
 
+# The graphical login screen is expected on these images, so a running
+# display manager and an installed X server are not findings. Only an X server
+# that accepts remote connections is reported; fixing that leaves the local
+# graphical session enabled.
 cis_check_x_server() {
-    local detail
-    command -v systemctl >/dev/null 2>&1 || { printf 'systemctl is unavailable\n'; return 2; }
-    detail=$(cis_service_in_use gdm3 lightdm sddm xdm)
-    if (($? == 0)); then
-        printf '%s\n' "$detail"
-        return 1
-    fi
+    local detail status
     detail=$(cis_port_listening 6000)
-    if (($? == 0)); then
-        printf '%s\n' "$detail"
-        return 1
-    fi
-    if cis_package_installed xserver-xorg-core; then
-        printf 'xserver-xorg-core is installed (required on desktops)\n'
-        return 1
-    fi
-    printf 'no X window server is in use\n'
+    status=$?
+    case $status in
+        0)
+            printf '%s\n' "$detail"
+            return 1
+            ;;
+        2)
+            printf 'the X server listening ports could not be inspected\n'
+            return 2
+            ;;
+    esac
+    printf 'no X server accepts remote connections on port 6000\n'
     return 0
 }
 
@@ -260,7 +261,7 @@ cis_register lesser 'dnsmasq not in use' cis_net_dnsmasq
 cis_register lesser 'OpenSSH server not in use' cis_net_openssh
 cis_register lesser 'Print server not in use' cis_net_print
 cis_register lesser 'Web proxy server not in use' cis_net_proxy
-cis_register lesser 'X window server not in use' cis_check_x_server
+cis_register lesser 'X server does not accept remote connections' cis_check_x_server
 cis_register lesser 'Mail transfer agents local-only' cis_check_mta_local_only
 cis_register lesser 'NIS client not installed' cis_net_nis_client
 cis_register lesser 'talk client not installed' cis_net_talk_client
