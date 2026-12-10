@@ -6,6 +6,7 @@ High Priority
   Review virtual host configurations: ensure websites only expose intended directories.
   Review authentication configuration: ensure administrative pages require authentication.
   Review SSL/TLS configuration: use TLS 1.2 or newer and disable obsolete protocols.
+  Review whether weak ciphers such as RC4, DES and export-grade ciphers are disabled.
   Review directory access rules: ensure sensitive directories cannot be accessed remotely.
 
 Medium Priority

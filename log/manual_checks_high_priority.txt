@@ -7,10 +7,6 @@ Cinnamon desktop
 1.7.2  Desktop screen locks when idle: locks an unattended session.
 1.7.3  Desktop autorun-never enabled: stops removable media from running programs automatically.
 
-Package sources
----------------
-Ensure package manager repositories are configured: verify that repositories come from trusted sources.
-Ensure GPG keys are configured: verify the authenticity of package signing keys.
 
 IPv6 hardening
 --------------
@@ -20,3 +16,8 @@ Review whether the host should accept IPv6 traffic or advertise routes.
 Firewall rules
 --------------
 Review whether permitted ports and source addresses are necessary for the scenario.
+Review ufw, iptables and nftables port blockage: confirm only the ports the scenario needs are reachable and every other port is blocked.
+
+Service accounts
+----------------
+Review service-account permissions and access: confirm accounts such as www-data, mysql and daemon are limited to what their service requires.

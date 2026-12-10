@@ -23,16 +23,68 @@ fi
 init_logging
 load_distribution || exit 1
 
+MODPROBE_HARDENING_FILE=/etc/modprobe.d/cyberpatriot-hardening.conf
+
+# The directives are defined here, so hardening never depends on a collected
+# baseline file being present.
+modprobe_hardening_content() {
+    cat <<'CONF'
+# Disable unused and removable-media kernel modules.
+install dccp /bin/true
+install sctp /bin/true
+install tipc /bin/true
+install cramfs /bin/true
+install udf /bin/true
+blacklist cramfs
+blacklist udf
+blacklist freevxfs
+install freevxfs /bin/true
+blacklist hfs
+install hfs /bin/true
+blacklist hfsplus
+install hfsplus /bin/true
+blacklist jffs2
+install jffs2 /bin/true
+blacklist dccp
+blacklist sctp
+blacklist rds
+install rds /bin/true
+blacklist tipc
+install usb-storage /bin/true
+blacklist firewire-core
+blacklist firewire-ohci
+blacklist firewire-sbp2
+blacklist firewire-net
+install firewire-core /bin/true
+install firewire-ohci /bin/true
+install firewire-sbp2 /bin/true
+install firewire-net /bin/true
+CONF
+}
+
+write_modprobe_hardening_file() {
+    local target="$1" temporary
+    temporary=$(mktemp "${target}.tmp.XXXXXX") || return 1
+    if modprobe_hardening_content > "$temporary" &&
+       install -o root -g root -m 644 -- "$temporary" "$target"; then
+        rm -f -- "$temporary"
+        return 0
+    fi
+    rm -f -- "$temporary"
+    return 1
+}
+
 ensure_modprobe_hardening_file() {
-    local baseline="$SCRIPT_DIR/../baseline/${CP_DISTRO}_etc/modprobe.d/cyberpatriot-hardening.conf"
-    local target=/etc/modprobe.d/cyberpatriot-hardening.conf
+    local target=$MODPROBE_HARDENING_FILE
+    local directory
     if [[ -e "$target" || -L "$target" ]]; then
         log "Existing $target found; leaving it unchanged."
         return 0
     fi
-    [[ -f "$baseline" && ! -L "$baseline" ]] || { log "FAILED: safe baseline file is unavailable: $baseline"; return 1; }
-    install -o root -g root -m 644 -- "$baseline" "$target" || { log "FAILED creating $target from safe baseline"; return 1; }
-    log "CREATED $target from $baseline"
+    directory=$(dirname -- "$target")
+    [[ -d "$directory" && ! -L "$directory" ]] || { log "FAILED: $directory is not a usable directory"; return 1; }
+    audit_file_change "$target" write_modprobe_hardening_file "$target" || { log "FAILED creating $target"; return 1; }
+    log "CREATED $target"
 }
 ensure_modprobe_hardening_file || exit 1
 
@@ -108,49 +160,61 @@ install_admin_policy() {
 configure_admin_access() {
     local sudoers=/etc/sudoers rules_dir=/etc/polkit-1/rules.d
     local rule_name=00-cyberpatriot-admins.rules rule backup file name
-    local had_rule=0 failed=0
+    local had_rule=0 failed=0 polkit=0
     rule="$rules_dir/$rule_name"
     load_admin_allowlist || return 1
     command -v visudo >/dev/null || { log "FAILED: visudo is required"; return 1; }
-    command -v pkaction >/dev/null || { log "FAILED: polkit is required"; return 1; }
-    # Require the JavaScript rules backend; do not write ineffective legacy rules.
-    [[ -d /usr/share/polkit-1/rules.d ]] || {
-        log "FAILED: polkit JavaScript rules support is required"; return 1;
+    # Polkit is optional. Without it there is no graphical escalation to
+    # restrict, and legacy polkit without the JavaScript backend would ignore
+    # the rule file, so skip that rule and still apply the sudo allowlist.
+    if command -v pkaction >/dev/null && [[ -d /usr/share/polkit-1/rules.d ]]; then
+        polkit=1
+    else
+        log "NOTE: polkit is absent or lacks JavaScript rules support; skipping the polkit administrator rule"
+    fi
+    [[ -f "$sudoers" && ! -L "$sudoers" ]] || {
+        log "FAILED: unexpected sudoers file layout"; return 1;
     }
-    [[ -f "$sudoers" && ! -L "$sudoers" && ! -L "$rules_dir" && ! -L "$rule" ]] || {
-        log "FAILED: unexpected sudoers or polkit file layout"; return 1;
-    }
-    [[ ! -e "$rule" || -f "$rule" ]] || { log "FAILED: $rule is not a regular file"; return 1; }
+    if ((polkit)); then
+        [[ ! -L "$rules_dir" && ! -L "$rule" ]] || {
+            log "FAILED: unexpected polkit file layout"; return 1
+        }
+        [[ ! -e "$rule" || -f "$rule" ]] || { log "FAILED: $rule is not a regular file"; return 1; }
+    fi
     visudo -c || { log "FAILED: existing sudoers configuration is invalid"; return 1; }
     # Any earlier rule could install an administrator override. Fail for review.
     local LC_ALL=C
-    for file in "$rules_dir"/*.rules /usr/share/polkit-1/rules.d/*.rules; do
-        [[ -e "$file" ]] || continue
-        name=${file##*/}
-        if [[ "$name" < "$rule_name" ]]; then
-            log "FAILED: polkit rule sorts before our allowlist; review $file"; return 1
-        fi
-    done
+    if ((polkit)); then
+        for file in "$rules_dir"/*.rules /usr/share/polkit-1/rules.d/*.rules; do
+            [[ -e "$file" ]] || continue
+            name=${file##*/}
+            if [[ "$name" < "$rule_name" ]]; then
+                log "FAILED: polkit rule sorts before our allowlist; review $file"; return 1
+            fi
+        done
+    fi
     backup=$(mktemp -d /var/backups/cyberpatriot-admin-access.XXXXXX) || return 1
     chmod 700 "$backup" || return 1
     cp -p -- "$sudoers" "$backup/sudoers" || return 1
-    if [[ -e "$rule" ]]; then
+    if ((polkit)) && [[ -e "$rule" ]]; then
         cp -p -- "$rule" "$backup/polkit.rules" || return 1
         had_rule=1
     fi
     log "Administrator policy backups: $backup (root-only)"
     write_admin_sudoers > "$backup/new-sudoers" || return 1
-    write_admin_polkit > "$backup/new-polkit.rules" || return 1
     visudo -cf "$backup/new-sudoers" || {
         log "FAILED: generated sudoers did not validate; policies unchanged"; return 1;
     }
-    mkdir -p -- "$rules_dir" || return 1
+    if ((polkit)); then
+        write_admin_polkit > "$backup/new-polkit.rules" || return 1
+        mkdir -p -- "$rules_dir" || return 1
+    fi
     # Backups are retained even after success. Restore both policies on failure.
     audit_file_change "$sudoers" install_admin_policy "$backup/new-sudoers" "$sudoers" 0440 || failed=1
     if ((failed == 0)); then
         visudo -c || failed=1
     fi
-    if ((failed == 0)); then
+    if ((failed == 0 && polkit)); then
         audit_file_change "$rule" install_admin_policy "$backup/new-polkit.rules" "$rule" 0644 || failed=1
     fi
     if ((failed)); then
@@ -158,17 +222,22 @@ configure_admin_access() {
         audit_file_change "$sudoers" install_admin_policy "$backup/sudoers" "$sudoers" 0440 || {
             log "CRITICAL: restore $backup/sudoers to $sudoers manually"; return 1;
         }
-        if ((had_rule)); then
-            audit_file_change "$rule" install_admin_policy "$backup/polkit.rules" "$rule" 0644 || return 1
-        else
-            audit_file_change "$rule" rm -f -- "$rule" || return 1
+        if ((polkit)); then
+            if ((had_rule)); then
+                audit_file_change "$rule" install_admin_policy "$backup/polkit.rules" "$rule" 0644 || return 1
+            else
+                audit_file_change "$rule" rm -f -- "$rule" || return 1
+            fi
         fi
         visudo -c || log "CRITICAL: restored sudoers failed validation"
         return 1
     fi
-    log "Configured sudo and polkit administrators: root ${ADMIN_USERS[*]} (sudo requires authentication)"
-    log "Existing sudoers includes are now inactive; polkit reloads rules automatically"
-    log "Polkit action rules granting access without administrator authentication remain separate; review local YES rules"
+    log "Configured sudo administrators: root ${ADMIN_USERS[*]} (sudo requires authentication)"
+    log "Existing sudoers includes are now inactive"
+    if ((polkit)); then
+        log "Configured polkit administrators; polkit reloads rules automatically"
+        log "Polkit action rules granting access without administrator authentication remain separate; review local YES rules"
+    fi
 }
 
 configure_admin_access || exit 1
